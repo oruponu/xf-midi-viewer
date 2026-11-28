@@ -69,7 +69,7 @@ const geometry = buildGeometry(MODEL, (bi) => PREFIX[bi]!);
 
 function slopeAt(g: BarGeometry, bars: readonly ScoreBar[], tick: number): number {
   const bi = bars.findLastIndex((b) => b.startTick <= tick);
-  return tick - bars[bi]!.startTick < g.tailStart[bi]! ? g.pxPerTick : g.tailPxPerTick[bi]!;
+  return tick - bars[bi]!.startTick < g.tailStart[bi]! ? g.pxPerTick[bi]! : g.tailPxPerTick[bi]!;
 }
 
 describe('labelOverhang', () => {
@@ -97,17 +97,17 @@ describe('labelOverhang', () => {
 describe('buildGeometry', () => {
   test('uses one rate across a bar with no signature after it', () => {
     for (const into of [0, 480, 1000, BAR]) {
-      expect(offsetInBar(geometry, 1, into)).toBeCloseTo(geometry.pxPerTick * into, 9);
+      expect(offsetInBar(geometry, 1, into)).toBeCloseTo(geometry.pxPerTick[1]! * into, 9);
     }
   });
 
   test("takes the next bar's prefix from the last segment only", () => {
     expect(geometry.tailStart[0]).toBe(15 * SIXTEENTH_TICKS);
     expect(offsetInBar(geometry, 0, 15 * SIXTEENTH_TICKS)).toBeCloseTo(
-      geometry.pxPerTick * 15 * SIXTEENTH_TICKS,
+      geometry.pxPerTick[0]! * 15 * SIXTEENTH_TICKS,
       9,
     );
-    expect(offsetInBar(geometry, 0, BAR)).toBeCloseTo(geometry.pxPerTick * BAR + 40, 9);
+    expect(offsetInBar(geometry, 0, BAR)).toBeCloseTo(geometry.pxPerTick[0]! * BAR + 40, 9);
   });
 
   test('is increasing over the whole song', () => {
@@ -131,19 +131,19 @@ describe('buildGeometry', () => {
   });
 
   test('gives the last sixteenth room before the barline', () => {
-    expect(geometry.pxPerTick * SIXTEENTH_TICKS).toBeGreaterThanOrEqual(LAST_ITEM_ROOM);
+    expect(geometry.pxPerTick[0]! * SIXTEENTH_TICKS).toBeGreaterThanOrEqual(LAST_ITEM_ROOM);
     const eighthLast = buildGeometry(
       scoreModel([
         [item(0, 6), item(6, 6), item(12, 12), item(24, 24), item(48, 36), item(84, 12)],
       ]),
       () => 0,
     );
-    expect(eighthLast.pxPerTick * SIXTEENTH_TICKS).toBe(32);
+    expect(eighthLast.pxPerTick[0]! * SIXTEENTH_TICKS).toBe(32);
   });
 
   test('widens sixteenths for thirty-seconds and narrows them for eighth-note triplets', () => {
     const sixteenthWidth = (items: ScoreItem[]) =>
-      buildGeometry(scoreModel([items, [item(0, 96)]]), () => 0).pxPerTick * SIXTEENTH_TICKS;
+      buildGeometry(scoreModel([items, [item(0, 96)]]), () => 0).pxPerTick[0]! * SIXTEENTH_TICKS;
     expect(sixteenthWidth([item(0, 3), item(3, 3), item(6, 18), item(24, 72)])).toBeCloseTo(40, 9);
     expect(sixteenthWidth([item(0, 8), item(8, 8), item(16, 8), item(24, 72)])).toBeCloseTo(24, 9);
   });
@@ -156,15 +156,15 @@ describe('buildGeometry', () => {
       ]),
       () => 0,
     );
-    const room = LAST_ITEM_ROOM - 3 * GRID * g.pxPerTick;
+    const room = LAST_ITEM_ROOM - 3 * GRID * g.pxPerTick[0]!;
     expect(room).toBeGreaterThan(0);
     expect(g.tailStart[0]).toBe(93 * GRID);
-    expect(offsetInBar(g, 0, BAR)).toBeCloseTo(g.pxPerTick * BAR + room, 9);
-    expect(g.width[0]).toBeCloseTo(BAR * g.pxPerTick + room, 9);
+    expect(offsetInBar(g, 0, BAR)).toBeCloseTo(g.pxPerTick[0]! * BAR + room, 9);
+    expect(g.width[0]).toBeCloseTo(BAR * g.pxPerTick[0]! + room, 9);
   });
 
   test('adds room before the final barline', () => {
-    expect(geometry.width[2]).toBeCloseTo(PREFIX[2]! + BAR * geometry.pxPerTick + 10, 9);
+    expect(geometry.width[2]).toBeCloseTo(PREFIX[2]! + BAR * geometry.pxPerTick[2]! + 10, 9);
   });
 });
 

@@ -25,7 +25,7 @@ export interface BarGeometry {
   width: number[];
   prefix: number[];
   noteStart: number[];
-  pxPerTick: number;
+  pxPerTick: number[];
   tailStart: number[];
   tailPxPerTick: number[];
   total: number;
@@ -63,7 +63,7 @@ export function buildGeometry(model: ScoreModel, prefixWidth: (bi: number) => nu
     width: [],
     prefix,
     noteStart: [],
-    pxPerTick,
+    pxPerTick: [],
     tailStart: [],
     tailPxPerTick: [],
     total: 0,
@@ -80,6 +80,7 @@ export function buildGeometry(model: ScoreModel, prefixWidth: (bi: number) => nu
     const tailRoom = Math.max(0, LAST_ITEM_ROOM - (bar.ticks - tailStart) * pxPerTick);
     g.x.push(cursor);
     g.noteStart.push(cursor + prefix[bi]! + LEFT_PAD);
+    g.pxPerTick.push(pxPerTick);
     g.tailStart.push(tailStart);
     g.tailPxPerTick.push(pxPerTick + (nextPrefix + tailRoom) / (bar.ticks - tailStart));
     g.width.push(prefix[bi]! + bar.ticks * pxPerTick + tailRoom + endRoom);
@@ -91,8 +92,9 @@ export function buildGeometry(model: ScoreModel, prefixWidth: (bi: number) => nu
 
 export function offsetInBar(g: BarGeometry, bi: number, intoTicks: number): number {
   const tail = g.tailStart[bi]!;
-  if (intoTicks <= tail) return intoTicks * g.pxPerTick;
-  return tail * g.pxPerTick + (intoTicks - tail) * g.tailPxPerTick[bi]!;
+  const rate = g.pxPerTick[bi]!;
+  if (intoTicks <= tail) return intoTicks * rate;
+  return tail * rate + (intoTicks - tail) * g.tailPxPerTick[bi]!;
 }
 
 export function barAtTick(bars: readonly ScoreBar[], tick: number): number {
@@ -147,9 +149,10 @@ export function xToTick(g: BarGeometry, bars: readonly ScoreBar[], x: number): n
   const bi = lastAtOrBefore(g.noteStart, x);
   const bar = bars[bi]!;
   const into = Math.max(0, x - g.noteStart[bi]!);
-  const tailX = g.tailStart[bi]! * g.pxPerTick;
+  const rate = g.pxPerTick[bi]!;
+  const tailX = g.tailStart[bi]! * rate;
   const ticks =
-    into <= tailX ? into / g.pxPerTick : g.tailStart[bi]! + (into - tailX) / g.tailPxPerTick[bi]!;
+    into <= tailX ? into / rate : g.tailStart[bi]! + (into - tailX) / g.tailPxPerTick[bi]!;
   return bar.startTick + Math.min(bar.ticks, ticks);
 }
 

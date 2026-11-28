@@ -41,7 +41,7 @@ function geometryOf(widths: number[]): BarGeometry {
     width: widths,
     prefix: widths.map(() => 0),
     noteStart: x.map((v) => v + LEFT_PAD),
-    pxPerTick: 0,
+    pxPerTick: widths.map(() => 0),
     tailStart: widths.map(() => 0),
     tailPxPerTick: widths.map((w) => w / BAR),
     total: cursor,
