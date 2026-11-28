@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { buildGeometry, tickToX } from './geometry.ts';
-import { assignLyrics, lyricStaffIndexes, placeLyrics, visibleSyllables } from './lyrics.ts';
+import {
+  assignLyrics,
+  lyricAnchorTicks,
+  lyricStaffIndexes,
+  placeLyrics,
+  visibleSyllables,
+} from './lyrics.ts';
 import type { ScoreBar } from './bars.ts';
 import type { ScoreModel, ScoreStaff, StaffKind } from './notation.ts';
 import type { ScoreItem } from './rhythm.ts';
@@ -251,5 +257,37 @@ describe('placeLyrics past the end of the score', () => {
     );
     expect(placed[2]!.x).toBeGreaterThan(geometry.total);
     expect(placed.map((p) => p.bar)).toEqual([1, 1, 1]);
+  });
+});
+
+describe('lyricAnchorTicks', () => {
+  test('returns the onset a syllable is sung on', () => {
+    const model = scoreModel([staff(0, [QUARTERS])], 1);
+    const ticks = lyricAnchorTicks(model, 0, [
+      syllable(10, 'か'),
+      syllable(500, 'え'),
+      syllable(1700, 'り'),
+    ]);
+    expect(ticks).toEqual([0, 480, 1700]);
+  });
+
+  test('anchors a syllable to a note in the next bar', () => {
+    const model = scoreModel([staff(0, [[item(0, 96)], QUARTERS])], 2);
+    const ticks = lyricAnchorTicks(model, 0, [syllable(BAR - GRID, 'か')]);
+    expect(ticks).toEqual([BAR]);
+    const g = buildGeometry(model, () => 0, { labels: [{ ticks, widths: [300], gap: 2 }] });
+    const notesOnly = buildGeometry(model, () => 0, { labels: [] });
+    expect(g.width[0]).toBeCloseTo(notesOnly.width[0]!, 9);
+  });
+
+  test('places syllables at their anchors on a per-bar geometry', () => {
+    const eighths = Array.from({ length: 8 }, (_, i) => item(i * 12, 12));
+    const model = scoreModel([staff(0, [eighths])], 1);
+    const syllables = [...'かえりみち'].map((text, i) => syllable(i * 240, text));
+    const widths = syllables.map(() => 40);
+    const ticks = lyricAnchorTicks(model, 0, syllables);
+    const g = buildGeometry(model, () => 0, { labels: [{ ticks, widths, gap: 2 }] });
+    const placed = placeLyrics(model, g, 0, syllables, widths, 2);
+    expect(placed.map((p) => p.x)).toEqual(ticks.map((t) => tickToX(g, model.bars, t)));
   });
 });

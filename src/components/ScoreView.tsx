@@ -18,8 +18,10 @@ import {
   tickToX,
   xToTick,
 } from '../lib/score/geometry.ts';
+import type { LabelRow } from '../lib/score/geometry.ts';
 import {
   assignLyrics,
+  lyricAnchorTicks,
   lyricStaffIndexes,
   placeLyrics,
   visibleSyllables,
@@ -183,7 +185,6 @@ export function ScoreView({
       }),
     [sequence, timing, parts, rehearsals, keyShifts],
   );
-  const geometry = useMemo(() => buildGeometry(model, (bi) => measurePrefix(model, bi)), [model]);
   const placements = useMemo(() => labelPlacements(model.staves), [model]);
   const lyricStaves = useMemo(
     () => lyricStaffIndexes(model.staves, melodyChannels),
@@ -254,6 +255,65 @@ export function ScoreView({
     document.fonts.addEventListener('loadingdone', measure);
     return () => document.fonts.removeEventListener('loadingdone', measure);
   }, [shownSyllables]);
+  // Chord widths in score units.
+  const [chordWidths, setChordWidths] = useState(NO_WIDTHS);
+  useLayoutEffect(() => {
+    if (chordLabels.length === 0) return;
+    const measure = () => {
+      const next = measureChords(chordLabels).map((w) => w / SCALE);
+      setChordWidths((prev) =>
+        prev.length === next.length && prev.every((w, i) => w === next[i]) ? prev : next,
+      );
+    };
+    measure();
+    document.fonts.addEventListener('loadingdone', measure);
+    return () => document.fonts.removeEventListener('loadingdone', measure);
+  }, [chordLabels]);
+  // A paged score sizes each bar to what it holds, so its lyrics and chords take part. Rows whose
+  // widths are not measured yet are left out until they are.
+  const labelRows = useMemo<LabelRow[] | null>(() => {
+    if (!paged) return null;
+    const rows: LabelRow[] = [];
+    if (lyricWidths.length === shownSyllables.length) {
+      for (const [si, indexes] of staffLyrics) {
+        rows.push({
+          ticks: lyricAnchorTicks(
+            model,
+            si,
+            indexes.map((i) => shownSyllables[i]!),
+          ),
+          widths: indexes.map((i) => lyricWidths[i]!),
+          gap: LYRIC_GAP_PX / SCALE,
+        });
+      }
+    }
+    if (chordWidths.length === chordLabels.length) {
+      rows.push({
+        ticks: shownChords.map((c) => c.tick),
+        widths: chordWidths,
+        gap: CHORD_GAP_PX / SCALE,
+      });
+    }
+    return rows;
+  }, [
+    paged,
+    model,
+    staffLyrics,
+    shownSyllables,
+    lyricWidths,
+    shownChords,
+    chordLabels,
+    chordWidths,
+  ]);
+  const geometry = useMemo(
+    () =>
+      buildGeometry(
+        model,
+        (bi) => measurePrefix(model, bi),
+        labelRows ? { labels: labelRows } : undefined,
+      ),
+    [model, labelRows],
+  );
   const lyricLayout = useMemo(() => {
     const byStaff = new Map<number, Map<number, PlacedLyric[]>>();
     let overhang = 0;
@@ -279,20 +339,6 @@ export function ScoreView({
     }
     return { byStaff, overhang };
   }, [model, geometry, staffLyrics, shownSyllables, lyricWidths]);
-  // Chord widths in score units.
-  const [chordWidths, setChordWidths] = useState(NO_WIDTHS);
-  useLayoutEffect(() => {
-    if (chordLabels.length === 0) return;
-    const measure = () => {
-      const next = measureChords(chordLabels).map((w) => w / SCALE);
-      setChordWidths((prev) =>
-        prev.length === next.length && prev.every((w, i) => w === next[i]) ? prev : next,
-      );
-    };
-    measure();
-    document.fonts.addEventListener('loadingdone', measure);
-    return () => document.fonts.removeEventListener('loadingdone', measure);
-  }, [chordLabels]);
   const chordLayout = useMemo(() => {
     const byBar = new Map<number, { x: number; label: string }[]>();
     if (chordWidths.length !== chordLabels.length) return { byBar, overhang: 0 };

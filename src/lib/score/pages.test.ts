@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { LEFT_PAD } from './geometry.ts';
+import { buildGeometry, LEFT_PAD } from './geometry.ts';
 import type { BarGeometry } from './geometry.ts';
 import type { ScoreBar } from './bars.ts';
+import type { ScoreModel } from './notation.ts';
 import {
   buildScorePages,
   createWheelPager,
@@ -41,7 +42,7 @@ function geometryOf(widths: number[]): BarGeometry {
     width: widths,
     prefix: widths.map(() => 0),
     noteStart: x.map((v) => v + LEFT_PAD),
-    pxPerTick: 0,
+    pxPerTick: widths.map(() => 0),
     tailStart: widths.map(() => 0),
     tailPxPerTick: widths.map((w) => w / BAR),
     total: cursor,
@@ -222,5 +223,42 @@ describe('createWheelPager', () => {
     expect(pager(30, false, 1000)).toBe(1);
     expect(pager(30, false, 1016)).toBe(0);
     expect(pager(-30, false, 1316)).toBe(-1);
+  });
+});
+
+describe('buildScorePages with labels', () => {
+  test('splits a bar widened by its labels', () => {
+    const GRID = 20;
+    const note = (startGrid: number, lenGrid: number) => ({
+      startGrid,
+      lenGrid,
+      keys: [60],
+      tieFromPrev: false,
+    });
+    const model: ScoreModel = {
+      bars: barsOf(2),
+      staves: [
+        {
+          channel: 0,
+          kind: 'pitched',
+          clef: 'treble',
+          bars: [Array.from({ length: 8 }, (_, i) => note(i * 12, 12)), [note(0, 96)]],
+          continuation: false,
+          marks: [],
+          labels: [],
+        },
+      ],
+      gridTicks: GRID,
+    };
+    const labels = [
+      { ticks: Array.from({ length: 8 }, (_, i) => i * 240), widths: Array(8).fill(300), gap: 2 },
+    ];
+    const geometry = buildGeometry(model, () => 0, { labels });
+    const wide = buildScorePages(geometry, 1000);
+    const first = wide.filter((p) => p.firstBar === 0);
+    expect(geometry.width[0]).toBeGreaterThan(1000);
+    expect(first.length).toBeGreaterThanOrEqual(2);
+    expect(first.every((p) => p.lastBar === 0)).toBe(true);
+    expect(wide[first.length]).toMatchObject({ firstBar: 1, start: geometry.x[1] });
   });
 });

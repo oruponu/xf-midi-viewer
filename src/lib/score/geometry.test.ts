@@ -11,7 +11,7 @@ import {
   tickToX,
   xToTick,
 } from './geometry.ts';
-import type { BarGeometry } from './geometry.ts';
+import type { BarGeometry, LabelRow } from './geometry.ts';
 import type { ScoreBar } from './bars.ts';
 import type { ScoreModel, ScoreStaff, StaffKind } from './notation.ts';
 import type { ScoreItem } from './rhythm.ts';
@@ -69,7 +69,7 @@ const geometry = buildGeometry(MODEL, (bi) => PREFIX[bi]!);
 
 function slopeAt(g: BarGeometry, bars: readonly ScoreBar[], tick: number): number {
   const bi = bars.findLastIndex((b) => b.startTick <= tick);
-  return tick - bars[bi]!.startTick < g.tailStart[bi]! ? g.pxPerTick : g.tailPxPerTick[bi]!;
+  return tick - bars[bi]!.startTick < g.tailStart[bi]! ? g.pxPerTick[bi]! : g.tailPxPerTick[bi]!;
 }
 
 describe('labelOverhang', () => {
@@ -97,17 +97,17 @@ describe('labelOverhang', () => {
 describe('buildGeometry', () => {
   test('uses one rate across a bar with no signature after it', () => {
     for (const into of [0, 480, 1000, BAR]) {
-      expect(offsetInBar(geometry, 1, into)).toBeCloseTo(geometry.pxPerTick * into, 9);
+      expect(offsetInBar(geometry, 1, into)).toBeCloseTo(geometry.pxPerTick[1]! * into, 9);
     }
   });
 
   test("takes the next bar's prefix from the last segment only", () => {
     expect(geometry.tailStart[0]).toBe(15 * SIXTEENTH_TICKS);
     expect(offsetInBar(geometry, 0, 15 * SIXTEENTH_TICKS)).toBeCloseTo(
-      geometry.pxPerTick * 15 * SIXTEENTH_TICKS,
+      geometry.pxPerTick[0]! * 15 * SIXTEENTH_TICKS,
       9,
     );
-    expect(offsetInBar(geometry, 0, BAR)).toBeCloseTo(geometry.pxPerTick * BAR + 40, 9);
+    expect(offsetInBar(geometry, 0, BAR)).toBeCloseTo(geometry.pxPerTick[0]! * BAR + 40, 9);
   });
 
   test('is increasing over the whole song', () => {
@@ -131,19 +131,19 @@ describe('buildGeometry', () => {
   });
 
   test('gives the last sixteenth room before the barline', () => {
-    expect(geometry.pxPerTick * SIXTEENTH_TICKS).toBeGreaterThanOrEqual(LAST_ITEM_ROOM);
+    expect(geometry.pxPerTick[0]! * SIXTEENTH_TICKS).toBeGreaterThanOrEqual(LAST_ITEM_ROOM);
     const eighthLast = buildGeometry(
       scoreModel([
         [item(0, 6), item(6, 6), item(12, 12), item(24, 24), item(48, 36), item(84, 12)],
       ]),
       () => 0,
     );
-    expect(eighthLast.pxPerTick * SIXTEENTH_TICKS).toBe(32);
+    expect(eighthLast.pxPerTick[0]! * SIXTEENTH_TICKS).toBe(32);
   });
 
   test('widens sixteenths for thirty-seconds and narrows them for eighth-note triplets', () => {
     const sixteenthWidth = (items: ScoreItem[]) =>
-      buildGeometry(scoreModel([items, [item(0, 96)]]), () => 0).pxPerTick * SIXTEENTH_TICKS;
+      buildGeometry(scoreModel([items, [item(0, 96)]]), () => 0).pxPerTick[0]! * SIXTEENTH_TICKS;
     expect(sixteenthWidth([item(0, 3), item(3, 3), item(6, 18), item(24, 72)])).toBeCloseTo(40, 9);
     expect(sixteenthWidth([item(0, 8), item(8, 8), item(16, 8), item(24, 72)])).toBeCloseTo(24, 9);
   });
@@ -156,15 +156,191 @@ describe('buildGeometry', () => {
       ]),
       () => 0,
     );
-    const room = LAST_ITEM_ROOM - 3 * GRID * g.pxPerTick;
+    const room = LAST_ITEM_ROOM - 3 * GRID * g.pxPerTick[0]!;
     expect(room).toBeGreaterThan(0);
     expect(g.tailStart[0]).toBe(93 * GRID);
-    expect(offsetInBar(g, 0, BAR)).toBeCloseTo(g.pxPerTick * BAR + room, 9);
-    expect(g.width[0]).toBeCloseTo(BAR * g.pxPerTick + room, 9);
+    expect(offsetInBar(g, 0, BAR)).toBeCloseTo(g.pxPerTick[0]! * BAR + room, 9);
+    expect(g.width[0]).toBeCloseTo(BAR * g.pxPerTick[0]! + room, 9);
   });
 
   test('adds room before the final barline', () => {
-    expect(geometry.width[2]).toBeCloseTo(PREFIX[2]! + BAR * geometry.pxPerTick + 10, 9);
+    expect(geometry.width[2]).toBeCloseTo(PREFIX[2]! + BAR * geometry.pxPerTick[2]! + 10, 9);
+  });
+});
+
+describe('buildGeometry per bar', () => {
+  const PER_BAR = { labels: [] };
+  // Shortest notes: thirty-seconds in bar 0, eighths in bar 1, a whole note in bar 2.
+  const items = [
+    [item(0, 3), item(3, 3), item(6, 18), item(24, 72)],
+    [item(0, 12), item(12, 12), item(24, 72)],
+    [item(0, 96)],
+  ];
+  const sixteenth = (g: BarGeometry, bi: number) => g.pxPerTick[bi]! * SIXTEENTH_TICKS;
+
+  test("takes each bar's sixteenth width from its own shortest note", () => {
+    const g = buildGeometry(scoreModel(items), () => 0, PER_BAR);
+    expect(sixteenth(g, 0)).toBeCloseTo(40, 9);
+    expect(sixteenth(g, 1)).toBeCloseTo(18, 9);
+    expect(sixteenth(g, 2)).toBeCloseTo(13, 9);
+    expect(g.width[2]).toBeLessThan(g.width[0]!);
+  });
+
+  test('takes the shortest note across all staves of a bar', () => {
+    const base = scoreModel([[item(0, 96)], [item(0, 96)]]);
+    const model: ScoreModel = {
+      ...base,
+      staves: [
+        ...base.staves,
+        {
+          ...base.staves[0]!,
+          channel: 1,
+          bars: [[item(0, 3), item(3, 3), item(6, 90)], [item(0, 96)]],
+        },
+      ],
+    };
+    const g = buildGeometry(model, () => 0, PER_BAR);
+    expect(sixteenth(g, 0)).toBeCloseTo(40, 9);
+    expect(sixteenth(g, 1)).toBeCloseTo(13, 9);
+  });
+
+  test("takes the last item room from the bar's own last item", () => {
+    const g = buildGeometry(
+      scoreModel([
+        [item(0, 90), item(90, 6)],
+        [item(0, 84), item(84, 12)],
+      ]),
+      () => 0,
+      PER_BAR,
+    );
+    expect(sixteenth(g, 0)).toBeCloseTo(LAST_ITEM_ROOM, 9);
+    expect(sixteenth(g, 1)).toBeCloseTo(18, 9);
+  });
+
+  test('leaves the song-wide density unchanged without the option', () => {
+    const g = buildGeometry(scoreModel(items), () => 0);
+    expect(new Set(g.pxPerTick).size).toBe(1);
+    expect(sixteenth(g, 0)).toBeCloseTo(40, 9);
+  });
+});
+
+describe('buildGeometry per bar with labels', () => {
+  const GAP = 4;
+  const sixteenth = (g: BarGeometry, bi: number) => g.pxPerTick[bi]! * SIXTEENTH_TICKS;
+  const withLabels = (model: ScoreModel, labels: LabelRow[], prefix = () => 0) =>
+    buildGeometry(model, prefix, { labels });
+  const notesOnly = (model: ScoreModel, prefix = () => 0) =>
+    buildGeometry(model, prefix, { labels: [] });
+  const quarters = [item(0, 24), item(24, 24), item(48, 24), item(72, 24)];
+
+  // Labels at the same x are laid side by side, and each group ends gap before the next one.
+  function expectApart(g: BarGeometry, bars: readonly ScoreBar[], row: LabelRow) {
+    const order = row.ticks.map((_, i) => i).sort((a, b) => row.ticks[a]! - row.ticks[b]!);
+    const groups: { x: number; width: number }[] = [];
+    for (const i of order) {
+      const x = tickToX(g, bars, row.ticks[i]!);
+      const last = groups.at(-1);
+      if (last && last.x === x) last.width += row.gap + row.widths[i]!;
+      else groups.push({ x, width: row.widths[i]! });
+    }
+    for (let k = 1; k < groups.length; k++) {
+      const prev = groups[k - 1]!;
+      expect(groups[k]!.x - prev.x).toBeGreaterThanOrEqual(prev.width + row.gap - 1e-9);
+    }
+  }
+
+  test('widens a bar until its labels fit', () => {
+    const model = scoreModel([
+      Array.from({ length: 8 }, (_, i) => item(i * 12, 12)),
+      [item(0, 96)],
+    ]);
+    const row = {
+      ticks: Array.from({ length: 8 }, (_, i) => i * 2 * SIXTEENTH_TICKS),
+      widths: Array.from({ length: 8 }, () => 60),
+      gap: GAP,
+    };
+    const g = withLabels(model, [row]);
+    expect(sixteenth(g, 0)).toBeGreaterThanOrEqual((60 + GAP) / 2 - 1e-9);
+    expect(sixteenth(g, 1)).toBeCloseTo(sixteenth(notesOnly(model), 1), 9);
+    expectApart(g, model.bars, row);
+  });
+
+  test('groups labels on the same tick', () => {
+    const model = scoreModel([quarters, [item(0, 96)]]);
+    const next = 4 * SIXTEENTH_TICKS;
+    const g = withLabels(model, [{ ticks: [0, 0, next], widths: [30, 30, 30], gap: GAP }]);
+    expect(tickToX(g, model.bars, next) - tickToX(g, model.bars, 0)).toBeGreaterThanOrEqual(
+      30 + GAP + 30 + GAP - 1e-9,
+    );
+  });
+
+  test('sorts labels by tick before grouping', () => {
+    const model = scoreModel([quarters, [item(0, 96)]]);
+    const shuffled = withLabels(model, [{ ticks: [960, 0, 480], widths: [50, 70, 60], gap: GAP }]);
+    const sorted = withLabels(model, [{ ticks: [0, 480, 960], widths: [70, 60, 50], gap: GAP }]);
+    expect(shuffled).toEqual(sorted);
+    expect(sixteenth(sorted, 0)).toBeGreaterThan(sixteenth(notesOnly(model), 0));
+  });
+
+  test('keeps labels in the last segment apart', () => {
+    const model = scoreModel([[item(0, 96)], [item(0, 96)]]);
+    const row = { ticks: [0, 960], widths: [200, 200], gap: GAP };
+    const g = withLabels(model, [row], () => 30);
+    expectApart(g, model.bars, row);
+    expect(tickToX(g, model.bars, 960) + 200 + GAP).toBeLessThanOrEqual(g.noteStart[1]! + 1e-9);
+  });
+
+  test('widens a whole-rest bar only by what a label near its end lacks', () => {
+    const model = scoreModel([quarters, [item(0, 96, true)], quarters]);
+    const tick = BAR + 14 * SIXTEENTH_TICKS;
+    const row = { ticks: [tick], widths: [60], gap: GAP };
+    const g = withLabels(model, [row]);
+    expect(g.width[1]).toBeLessThanOrEqual(notesOnly(model).width[1]! + 60 + GAP + 1e-9);
+    expect(tickToX(g, model.bars, tick) + 60 + GAP).toBeLessThanOrEqual(g.noteStart[2]! + 1e-9);
+  });
+
+  test("fits the last label of a bar before the next bar's first note", () => {
+    const model = scoreModel([[item(0, 84), item(84, 6), item(90, 6)], [item(0, 96)]]);
+    const tick = 90 * GRID;
+    const g = withLabels(model, [{ ticks: [tick], widths: [80], gap: GAP }]);
+    expect(tickToX(g, model.bars, tick) + 80 + GAP).toBeLessThanOrEqual(g.noteStart[1]! + 1e-9);
+    expect(g.pxPerTick[0]).toBeCloseTo(notesOnly(model).pxPerTick[0]!, 12);
+  });
+
+  test('fits the last label of the song before the final barline', () => {
+    const model = scoreModel([[item(0, 96)], [item(0, 84), item(84, 6), item(90, 6)]]);
+    const tick = BAR + 90 * GRID;
+    const g = withLabels(model, [{ ticks: [tick], widths: [80], gap: GAP }]);
+    expect(tickToX(g, model.bars, tick) + 80 + GAP).toBeLessThanOrEqual(g.total + 1e-9);
+  });
+
+  test('leaves labels at the end of the song to the room after it', () => {
+    const model = scoreModel([[item(0, 96)], [item(0, 96)]]);
+    const row = { ticks: [BAR, 2 * BAR, 2 * BAR + 500], widths: [20, 80, 80], gap: GAP };
+    const g = withLabels(model, [row]);
+    expect([...g.width, ...g.tailPxPerTick].every(Number.isFinite)).toBe(true);
+    expect(g).toEqual(notesOnly(model));
+    expectApart(g, model.bars, row);
+  });
+
+  test('takes the widest need across rows', () => {
+    const model = scoreModel([
+      Array.from({ length: 8 }, (_, i) => item(i * 12, 12)),
+      [item(0, 96)],
+    ]);
+    const lyrics = {
+      ticks: Array.from({ length: 8 }, (_, i) => i * 2 * SIXTEENTH_TICKS),
+      widths: Array.from({ length: 8 }, () => 50),
+      gap: 2,
+    };
+    const chords = {
+      ticks: [0, 4, 8, 12].map((s) => s * SIXTEENTH_TICKS),
+      widths: [120, 120, 120, 120],
+      gap: 6,
+    };
+    const g = withLabels(model, [lyrics, chords]);
+    expectApart(g, model.bars, lyrics);
+    expectApart(g, model.bars, chords);
   });
 });
 

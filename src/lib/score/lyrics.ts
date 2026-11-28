@@ -1,5 +1,5 @@
 import type { LyricSyllable } from '../xf/lyrics.ts';
-import { barAtX, offsetInBar, tickToX } from './geometry.ts';
+import { barAtX, tickToX } from './geometry.ts';
 import type { BarGeometry } from './geometry.ts';
 import type { ScoreModel, ScoreStaff } from './notation.ts';
 import { SIXTEENTH } from './subdivision.ts';
@@ -34,9 +34,6 @@ export function visibleSyllables(syllables: readonly LyricSyllable[]): LyricSyll
 
 interface Onset {
   tick: number;
-  bar: number;
-  // Ticks into the bar.
-  into: number;
 }
 
 function noteOnsets(model: ScoreModel, channel: number): Onset[] {
@@ -48,8 +45,7 @@ function noteOnsets(model: ScoreModel, channel: number): Onset[] {
       if (start === undefined) return;
       for (const it of items) {
         if (it.keys.length === 0 || it.tieFromPrev) continue;
-        const into = it.startGrid * model.gridTicks;
-        onsets.push({ tick: start + into, bar, into });
+        onsets.push({ tick: start + it.startGrid * model.gridTicks });
       }
     });
   }
@@ -90,6 +86,19 @@ export function assignLyrics(
   return assigned;
 }
 
+// The tick each syllable is placed at: the note it is sung on, or its own tick.
+export function lyricAnchorTicks(
+  model: ScoreModel,
+  staffIndex: number,
+  syllables: readonly LyricSyllable[],
+): number[] {
+  const staff = model.staves[staffIndex];
+  if (!staff) return [];
+  const onsets = noteOnsets(model, staff.channel);
+  const within = SIXTEENTH * model.gridTicks;
+  return syllables.map((s) => nearestOnset(onsets, s.tick, within)?.tick ?? s.tick);
+}
+
 // Each syllable starts at the note it is sung on, or right of the syllable before it when that
 // one is too wide. widths[i] is the width of syllables[i] in score units.
 export function placeLyrics(
@@ -100,16 +109,11 @@ export function placeLyrics(
   widths: readonly number[],
   gap: number,
 ): PlacedLyric[] {
-  const staff = model.staves[staffIndex];
-  if (!staff || model.bars.length === 0) return [];
-  const onsets = noteOnsets(model, staff.channel);
-  const within = SIXTEENTH * model.gridTicks;
+  if (!model.staves[staffIndex] || model.bars.length === 0) return [];
+  const anchors = lyricAnchorTicks(model, staffIndex, syllables);
   let free = -Infinity;
   return syllables.map((syllable, i) => {
-    const onset = nearestOnset(onsets, syllable.tick, within);
-    const anchor = onset
-      ? geometry.noteStart[onset.bar]! + offsetInBar(geometry, onset.bar, onset.into)
-      : tickToX(geometry, model.bars, syllable.tick);
+    const anchor = tickToX(geometry, model.bars, anchors[i]!);
     const x = Math.max(anchor, free);
     free = x + (widths[i] ?? 0) + gap;
     return { syllable, bar: barAtX(geometry, x), x };
