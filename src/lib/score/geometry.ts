@@ -35,27 +35,47 @@ function itemLists(model: ScoreModel, bi: number): ScoreItem[][] {
   return model.staves.flatMap((s) => [s.bars[bi] ?? [], s.lowerBars?.[bi] ?? []]);
 }
 
-// Ticks map to x linearly within a bar, so notes never jump at a barline. The width a following
-// bar's clef, key or time signature needs is taken from this bar's last segment, after the last
-// item starts on any staff: only that segment scrolls a little faster, and no note starts in it.
-// A last item shorter than a sixteenth gets the rest of its room the same way.
-export function buildGeometry(model: ScoreModel, prefixWidth: (bi: number) => number): BarGeometry {
+export interface LabelRow {
+  // Absolute ticks the labels are anchored at, in any order.
+  ticks: readonly number[];
+  widths: readonly number[];
+  gap: number;
+}
+
+export interface PerBarOptions {
+  labels: readonly LabelRow[];
+}
+
+function pxPerTickFor(model: ScoreModel, barIndexes: Iterable<number>): number {
   let finest = Infinity;
   let lastShortest = Infinity;
-  model.bars.forEach((_, bi) => {
+  for (const bi of barIndexes) {
     for (const items of itemLists(model, bi)) {
       for (const it of items) if (it.keys.length > 0) finest = Math.min(finest, it.lenGrid);
       const last = items.at(-1);
       if (last) lastShortest = Math.min(lastShortest, last.lenGrid);
     }
-  });
+  }
   const sixteenthWidth =
     SIXTEENTH_WIDTHS.find(([shortest]) => finest <= shortest)?.[1] ?? LONG_SIXTEENTH_WIDTH;
   const pxPerGrid = Math.max(
     sixteenthWidth / SIXTEENTH,
     LAST_ITEM_ROOM / Math.max(lastShortest, SIXTEENTH),
   );
-  const pxPerTick = pxPerGrid / model.gridTicks;
+  return pxPerGrid / model.gridTicks;
+}
+
+// Ticks map to x linearly within a bar, so notes never jump at a barline. The width a following
+// bar's clef, key or time signature needs is taken from this bar's last segment, after the last
+// item starts on any staff: only that segment scrolls a little faster, and no note starts in it.
+// A last item shorter than a sixteenth gets the rest of its room the same way.
+// Without perBar one rate spans the song, so the score scrolls at a steady speed.
+export function buildGeometry(
+  model: ScoreModel,
+  prefixWidth: (bi: number) => number,
+  perBar?: PerBarOptions,
+): BarGeometry {
+  const songRate = perBar ? 0 : pxPerTickFor(model, model.bars.keys());
   const prefix = model.bars.map((_, bi) => prefixWidth(bi));
 
   const g: BarGeometry = {
@@ -77,6 +97,7 @@ export function buildGeometry(model: ScoreModel, prefixWidth: (bi: number) => nu
     const tailStart = lastStart * model.gridTicks;
     const nextPrefix = prefix[bi + 1] ?? 0;
     const endRoom = bi === model.bars.length - 1 ? FINAL_BARLINE_ROOM : 0;
+    const pxPerTick = perBar ? pxPerTickFor(model, [bi]) : songRate;
     const tailRoom = Math.max(0, LAST_ITEM_ROOM - (bar.ticks - tailStart) * pxPerTick);
     g.x.push(cursor);
     g.noteStart.push(cursor + prefix[bi]! + LEFT_PAD);

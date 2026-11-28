@@ -168,6 +168,62 @@ describe('buildGeometry', () => {
   });
 });
 
+describe('buildGeometry per bar', () => {
+  const PER_BAR = { labels: [] };
+  // Shortest notes: thirty-seconds in bar 0, eighths in bar 1, a whole note in bar 2.
+  const items = [
+    [item(0, 3), item(3, 3), item(6, 18), item(24, 72)],
+    [item(0, 12), item(12, 12), item(24, 72)],
+    [item(0, 96)],
+  ];
+  const sixteenth = (g: BarGeometry, bi: number) => g.pxPerTick[bi]! * SIXTEENTH_TICKS;
+
+  test("takes each bar's sixteenth width from its own shortest note", () => {
+    const g = buildGeometry(scoreModel(items), () => 0, PER_BAR);
+    expect(sixteenth(g, 0)).toBeCloseTo(40, 9);
+    expect(sixteenth(g, 1)).toBeCloseTo(18, 9);
+    expect(sixteenth(g, 2)).toBeCloseTo(13, 9);
+    expect(g.width[2]).toBeLessThan(g.width[0]!);
+  });
+
+  test('takes the shortest note across all staves of a bar', () => {
+    const base = scoreModel([[item(0, 96)], [item(0, 96)]]);
+    const model: ScoreModel = {
+      ...base,
+      staves: [
+        ...base.staves,
+        {
+          ...base.staves[0]!,
+          channel: 1,
+          bars: [[item(0, 3), item(3, 3), item(6, 90)], [item(0, 96)]],
+        },
+      ],
+    };
+    const g = buildGeometry(model, () => 0, PER_BAR);
+    expect(sixteenth(g, 0)).toBeCloseTo(40, 9);
+    expect(sixteenth(g, 1)).toBeCloseTo(13, 9);
+  });
+
+  test("takes the last item room from the bar's own last item", () => {
+    const g = buildGeometry(
+      scoreModel([
+        [item(0, 90), item(90, 6)],
+        [item(0, 84), item(84, 12)],
+      ]),
+      () => 0,
+      PER_BAR,
+    );
+    expect(sixteenth(g, 0)).toBeCloseTo(LAST_ITEM_ROOM, 9);
+    expect(sixteenth(g, 1)).toBeCloseTo(18, 9);
+  });
+
+  test('leaves the song-wide density unchanged without the option', () => {
+    const g = buildGeometry(scoreModel(items), () => 0);
+    expect(new Set(g.pxPerTick).size).toBe(1);
+    expect(sixteenth(g, 0)).toBeCloseTo(40, 9);
+  });
+});
+
 describe('barAtX', () => {
   test('finds the bar whose cell holds x, signatures included', () => {
     expect(barAtX(geometry, 0)).toBe(0);
