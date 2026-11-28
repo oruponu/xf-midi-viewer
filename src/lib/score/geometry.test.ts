@@ -11,7 +11,7 @@ import {
   tickToX,
   xToTick,
 } from './geometry.ts';
-import type { BarGeometry } from './geometry.ts';
+import type { BarGeometry, LabelRow } from './geometry.ts';
 import type { ScoreBar } from './bars.ts';
 import type { ScoreModel, ScoreStaff, StaffKind } from './notation.ts';
 import type { ScoreItem } from './rhythm.ts';
@@ -221,6 +221,126 @@ describe('buildGeometry per bar', () => {
     const g = buildGeometry(scoreModel(items), () => 0);
     expect(new Set(g.pxPerTick).size).toBe(1);
     expect(sixteenth(g, 0)).toBeCloseTo(40, 9);
+  });
+});
+
+describe('buildGeometry per bar with labels', () => {
+  const GAP = 4;
+  const sixteenth = (g: BarGeometry, bi: number) => g.pxPerTick[bi]! * SIXTEENTH_TICKS;
+  const withLabels = (model: ScoreModel, labels: LabelRow[], prefix = () => 0) =>
+    buildGeometry(model, prefix, { labels });
+  const notesOnly = (model: ScoreModel, prefix = () => 0) =>
+    buildGeometry(model, prefix, { labels: [] });
+  const quarters = [item(0, 24), item(24, 24), item(48, 24), item(72, 24)];
+
+  // Labels at the same x are laid side by side, and each group ends gap before the next one.
+  function expectApart(g: BarGeometry, bars: readonly ScoreBar[], row: LabelRow) {
+    const order = row.ticks.map((_, i) => i).sort((a, b) => row.ticks[a]! - row.ticks[b]!);
+    const groups: { x: number; width: number }[] = [];
+    for (const i of order) {
+      const x = tickToX(g, bars, row.ticks[i]!);
+      const last = groups.at(-1);
+      if (last && last.x === x) last.width += row.gap + row.widths[i]!;
+      else groups.push({ x, width: row.widths[i]! });
+    }
+    for (let k = 1; k < groups.length; k++) {
+      const prev = groups[k - 1]!;
+      expect(groups[k]!.x - prev.x).toBeGreaterThanOrEqual(prev.width + row.gap - 1e-9);
+    }
+  }
+
+  test('widens a bar until its labels fit', () => {
+    const model = scoreModel([
+      Array.from({ length: 8 }, (_, i) => item(i * 12, 12)),
+      [item(0, 96)],
+    ]);
+    const row = {
+      ticks: Array.from({ length: 8 }, (_, i) => i * 2 * SIXTEENTH_TICKS),
+      widths: Array.from({ length: 8 }, () => 60),
+      gap: GAP,
+    };
+    const g = withLabels(model, [row]);
+    expect(sixteenth(g, 0)).toBeGreaterThanOrEqual((60 + GAP) / 2 - 1e-9);
+    expect(sixteenth(g, 1)).toBeCloseTo(sixteenth(notesOnly(model), 1), 9);
+    expectApart(g, model.bars, row);
+  });
+
+  test('groups labels on the same tick', () => {
+    const model = scoreModel([quarters, [item(0, 96)]]);
+    const next = 4 * SIXTEENTH_TICKS;
+    const g = withLabels(model, [{ ticks: [0, 0, next], widths: [30, 30, 30], gap: GAP }]);
+    expect(tickToX(g, model.bars, next) - tickToX(g, model.bars, 0)).toBeGreaterThanOrEqual(
+      30 + GAP + 30 + GAP - 1e-9,
+    );
+  });
+
+  test('sorts labels by tick before grouping', () => {
+    const model = scoreModel([quarters, [item(0, 96)]]);
+    const shuffled = withLabels(model, [{ ticks: [960, 0, 480], widths: [50, 70, 60], gap: GAP }]);
+    const sorted = withLabels(model, [{ ticks: [0, 480, 960], widths: [70, 60, 50], gap: GAP }]);
+    expect(shuffled).toEqual(sorted);
+    expect(sixteenth(sorted, 0)).toBeGreaterThan(sixteenth(notesOnly(model), 0));
+  });
+
+  test('keeps labels in the last segment apart', () => {
+    const model = scoreModel([[item(0, 96)], [item(0, 96)]]);
+    const row = { ticks: [0, 960], widths: [200, 200], gap: GAP };
+    const g = withLabels(model, [row], () => 30);
+    expectApart(g, model.bars, row);
+    expect(tickToX(g, model.bars, 960) + 200 + GAP).toBeLessThanOrEqual(g.noteStart[1]! + 1e-9);
+  });
+
+  test('widens a whole-rest bar only by what a label near its end lacks', () => {
+    const model = scoreModel([quarters, [item(0, 96, true)], quarters]);
+    const tick = BAR + 14 * SIXTEENTH_TICKS;
+    const row = { ticks: [tick], widths: [60], gap: GAP };
+    const g = withLabels(model, [row]);
+    expect(g.width[1]).toBeLessThanOrEqual(notesOnly(model).width[1]! + 60 + GAP + 1e-9);
+    expect(tickToX(g, model.bars, tick) + 60 + GAP).toBeLessThanOrEqual(g.noteStart[2]! + 1e-9);
+  });
+
+  test("fits the last label of a bar before the next bar's first note", () => {
+    const model = scoreModel([[item(0, 84), item(84, 6), item(90, 6)], [item(0, 96)]]);
+    const tick = 90 * GRID;
+    const g = withLabels(model, [{ ticks: [tick], widths: [80], gap: GAP }]);
+    expect(tickToX(g, model.bars, tick) + 80 + GAP).toBeLessThanOrEqual(g.noteStart[1]! + 1e-9);
+    expect(g.pxPerTick[0]).toBeCloseTo(notesOnly(model).pxPerTick[0]!, 12);
+  });
+
+  test('fits the last label of the song before the final barline', () => {
+    const model = scoreModel([[item(0, 96)], [item(0, 84), item(84, 6), item(90, 6)]]);
+    const tick = BAR + 90 * GRID;
+    const g = withLabels(model, [{ ticks: [tick], widths: [80], gap: GAP }]);
+    expect(tickToX(g, model.bars, tick) + 80 + GAP).toBeLessThanOrEqual(g.total + 1e-9);
+  });
+
+  test('leaves labels at the end of the song to the room after it', () => {
+    const model = scoreModel([[item(0, 96)], [item(0, 96)]]);
+    const row = { ticks: [BAR, 2 * BAR, 2 * BAR + 500], widths: [20, 80, 80], gap: GAP };
+    const g = withLabels(model, [row]);
+    expect([...g.width, ...g.tailPxPerTick].every(Number.isFinite)).toBe(true);
+    expect(g).toEqual(notesOnly(model));
+    expectApart(g, model.bars, row);
+  });
+
+  test('takes the widest need across rows', () => {
+    const model = scoreModel([
+      Array.from({ length: 8 }, (_, i) => item(i * 12, 12)),
+      [item(0, 96)],
+    ]);
+    const lyrics = {
+      ticks: Array.from({ length: 8 }, (_, i) => i * 2 * SIXTEENTH_TICKS),
+      widths: Array.from({ length: 8 }, () => 50),
+      gap: 2,
+    };
+    const chords = {
+      ticks: [0, 4, 8, 12].map((s) => s * SIXTEENTH_TICKS),
+      widths: [120, 120, 120, 120],
+      gap: 6,
+    };
+    const g = withLabels(model, [lyrics, chords]);
+    expectApart(g, model.bars, lyrics);
+    expectApart(g, model.bars, chords);
   });
 });
 

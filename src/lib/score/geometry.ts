@@ -65,10 +65,62 @@ function pxPerTickFor(model: ScoreModel, barIndexes: Iterable<number>): number {
   return pxPerGrid / model.gridTicks;
 }
 
+interface LabelNeeds {
+  minRate: number[];
+  // The last label group of each bar on each row, with its room up to the next group.
+  ends: { into: number; room: number }[][];
+}
+
+// Labels on one x are laid side by side, so they count as one group as wide as all of them.
+// A slope at least the bar's rate keeps groups in one bar apart wherever they sit. Labels at or
+// past the end of the song run into the room after it, as they do in a scrolling score.
+function labelNeeds(model: ScoreModel, rows: readonly LabelRow[]): LabelNeeds {
+  const minRate = model.bars.map(() => 0);
+  const ends: LabelNeeds['ends'] = model.bars.map(() => []);
+  for (const row of rows) {
+    const order = row.ticks.map((_, i) => i).sort((a, b) => row.ticks[a]! - row.ticks[b]!);
+    const groups: { bar: number; into: number; width: number }[] = [];
+    for (const i of order) {
+      const bi = barAtTick(model.bars, row.ticks[i]!);
+      if (bi < 0) continue;
+      const bar = model.bars[bi]!;
+      const into = Math.min(bar.ticks, Math.max(0, row.ticks[i]! - bar.startTick));
+      const width = row.widths[i] ?? 0;
+      const last = groups.at(-1);
+      if (last && last.bar === bi && last.into === into) last.width += row.gap + width;
+      else groups.push({ bar: bi, into, width });
+    }
+    groups.forEach((a, k) => {
+      const b = groups[k + 1];
+      const room = a.width + row.gap;
+      if (b?.bar === a.bar) minRate[a.bar] = Math.max(minRate[a.bar]!, room / (b.into - a.into));
+      else if (a.into < model.bars[a.bar]!.ticks) ends[a.bar]!.push({ into: a.into, room });
+    });
+  }
+  return { minRate, ends };
+}
+
+// The least tail room that leaves each of the bar's last label groups its room before the next
+// bar's first note, or before the final barline in the last bar. The groups start at or before
+// the tail segment, so the room adds to the bar as it is.
+function tailRoomForLabels(
+  ends: readonly { into: number; room: number }[],
+  ticks: number,
+  pxPerTick: number,
+  nextPrefix: number,
+  end: number,
+): number {
+  return ends.reduce(
+    (max, { into, room }) => Math.max(max, room - end - (ticks - into) * pxPerTick - nextPrefix),
+    0,
+  );
+}
+
 // Ticks map to x linearly within a bar, so notes never jump at a barline. The width a following
-// bar's clef, key or time signature needs is taken from this bar's last segment, after the last
-// item starts on any staff: only that segment scrolls a little faster, and no note starts in it.
-// A last item shorter than a sixteenth gets the rest of its room the same way.
+// bar's clef, key or time signature needs is taken from this bar's last segment, after both the
+// last item on any staff and the bar's last label start: only that segment scrolls a little
+// faster, and no note starts in it. A last item shorter than a sixteenth, and the bar's last label
+// groups, get the rest of their room the same way.
 // Without perBar one rate spans the song, so the score scrolls at a steady speed.
 export function buildGeometry(
   model: ScoreModel,
@@ -76,6 +128,7 @@ export function buildGeometry(
   perBar?: PerBarOptions,
 ): BarGeometry {
   const songRate = perBar ? 0 : pxPerTickFor(model, model.bars.keys());
+  const needs = perBar ? labelNeeds(model, perBar.labels) : null;
   const prefix = model.bars.map((_, bi) => prefixWidth(bi));
 
   const g: BarGeometry = {
@@ -94,11 +147,27 @@ export function buildGeometry(
       0,
       ...itemLists(model, bi).map((items) => items.at(-1)?.startGrid ?? 0),
     );
-    const tailStart = lastStart * model.gridTicks;
+    const lastItemStart = lastStart * model.gridTicks;
+    // Stretching from an earlier start would multiply the room a label near the end lacks, as in
+    // a bar of whole rests.
+    const ends = needs?.ends[bi] ?? [];
+    const tailStart = Math.max(lastItemStart, ...ends.map((e) => e.into));
     const nextPrefix = prefix[bi + 1] ?? 0;
-    const endRoom = bi === model.bars.length - 1 ? FINAL_BARLINE_ROOM : 0;
-    const pxPerTick = perBar ? pxPerTickFor(model, [bi]) : songRate;
-    const tailRoom = Math.max(0, LAST_ITEM_ROOM - (bar.ticks - tailStart) * pxPerTick);
+    const isLast = bi === model.bars.length - 1;
+    const endRoom = isLast ? FINAL_BARLINE_ROOM : 0;
+    const pxPerTick = needs ? Math.max(pxPerTickFor(model, [bi]), needs.minRate[bi]!) : songRate;
+    const labelTailRoom = tailRoomForLabels(
+      ends,
+      bar.ticks,
+      pxPerTick,
+      nextPrefix,
+      // Tick x at the end of the last bar is LEFT_PAD - endRoom past the final barline.
+      isLast ? endRoom - LEFT_PAD : 0,
+    );
+    const tailRoom = Math.max(
+      LAST_ITEM_ROOM - (bar.ticks - lastItemStart) * pxPerTick,
+      labelTailRoom,
+    );
     g.x.push(cursor);
     g.noteStart.push(cursor + prefix[bi]! + LEFT_PAD);
     g.pxPerTick.push(pxPerTick);
