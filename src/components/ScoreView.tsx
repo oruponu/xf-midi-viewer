@@ -103,6 +103,9 @@ type ScoreViewProps = {
 
 const NO_WIDTHS: readonly number[] = [];
 
+// The tabs share the page's scroll position, so the score keeps its own for each song.
+const savedScrollY = new WeakMap<PlaybackSequence, number>();
+
 interface LabelPlacement {
   staff: ScoreStaff;
   first: number;
@@ -169,6 +172,12 @@ export function ScoreView({
   chords,
   chordDegrees,
 }: ScoreViewProps) {
+  useLayoutEffect(() => {
+    window.scrollTo(0, savedScrollY.get(sequence) ?? 0);
+    return () => {
+      savedScrollY.set(sequence, window.scrollY);
+    };
+  }, [sequence]);
   const model = useMemo(
     () =>
       buildScoreModel({
