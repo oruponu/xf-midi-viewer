@@ -1,13 +1,13 @@
 import type { ScoreBar } from './bars.ts';
 import type { Clef, ScoreModel, ScoreStaff } from './notation.ts';
 import type { ScoreItem } from './rhythm.ts';
+import { LAST_ITEM_ROOM } from './spacing.ts';
 import { SIXTEENTH } from './subdivision.ts';
+
+export { LAST_ITEM_ROOM };
 
 // All lengths are in VexFlow units, before the view scales them down.
 export const LEFT_PAD = 16;
-// The barline sits LEFT_PAD before the next downbeat, so a bar's last item needs room for a
-// notehead (about 12), LEFT_PAD and a little over half a staff space before the barline.
-export const LAST_ITEM_ROOM = 36;
 export const FINAL_BARLINE_ROOM = 10;
 
 // Width of a sixteenth by the shortest note in the song: 32nds and sixteenth-note triplets,
