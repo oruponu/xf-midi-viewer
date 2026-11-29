@@ -203,12 +203,15 @@ describe('fitPages', () => {
     }
   });
 
-  test('ignores labels at or past the end of the song', () => {
-    const rows = [row([6 * BAR], [1000])];
+  test('keeps labels at the end of the song inside the last page', () => {
+    const rows = [row([6 * BAR], [30])];
     const g = geometryOf(model, rows);
-    const last = fitPages(g, model.bars, rows, WIDTH, ZERO_KEYS).pages.at(-1)!;
+    const r = fitPages(g, model.bars, rows, WIDTH, ZERO_KEYS);
+    const last = r.pages.at(-1)!;
     expect([last.firstBar, last.lastBar]).toEqual([4, 5]);
-    expect(last.end - last.start).toBeCloseTo(WIDTH, 3);
+    const x = tickToX(r.geometry, model.bars, 6 * BAR);
+    expect(x + 30 - last.start).toBeCloseTo(WIDTH, 3);
+    expect(labelReach(r.geometry, model.bars, rows, 4, 5)).toBe(x + 30);
   });
 
   test('lays a narrower page out as MIN_PAGE_WIDTH', () => {

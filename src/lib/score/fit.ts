@@ -21,7 +21,7 @@ function lowerBound(ticks: readonly number[], tick: number): number {
 
 // The right end of a page of bars first to last: its last barline, or the end of a label in its
 // bars when that reaches further. The labels are placed as the page shows them, pushed by none
-// before the page. Labels at or past the end of the song run into the room after it. Each row's
+// before the page. The last bar also holds the labels at or past the end of the song. Each row's
 // ticks must be in order.
 export function labelReach(
   g: BarGeometry,
@@ -31,7 +31,7 @@ export function labelReach(
   last: number,
 ): number {
   let reach = g.x[last]! + g.width[last]!;
-  const end = bars[last]!.startTick + bars[last]!.ticks;
+  const end = last === bars.length - 1 ? Infinity : bars[last]!.startTick + bars[last]!.ticks;
   for (const row of rows) {
     const from = lowerBound(row.ticks, bars[first]!.startTick);
     const to = lowerBound(row.ticks, end);
