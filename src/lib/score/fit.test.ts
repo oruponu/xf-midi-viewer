@@ -174,6 +174,32 @@ describe('fitPages', () => {
     expect(r.pages.at(-1)!.end).toBeCloseTo(r.geometry.total, 9);
   });
 
+  test('cuts a split bar exactly at its stretched x and barline', () => {
+    // Widths with fractions, so that sums in another order round differently.
+    for (let a = 0.1; a < 3; a += 0.173) {
+      const widths = [100.1 + a, 0.3 + 90 * a, 777.7 + a, 50.05];
+      const x = widths.map((_, i) => widths.slice(0, i).reduce((s, w) => s + w, 0));
+      const g: BarGeometry = {
+        x,
+        width: widths,
+        prefix: widths.map(() => 0),
+        noteStart: x.map((v) => v + 16),
+        breakTicks: widths.map(() => [0, BAR]),
+        breakOffsets: widths.map((w) => [0, w]),
+        breakWeights: widths.map(() => [1]),
+        total: x.at(-1)! + widths.at(-1)!,
+      };
+      const bars = widths.map((_, i) => bar(i));
+      for (const width of [250.7, 301.3, 333.33, 410.01]) {
+        const r = fitPages(g, bars, [], width, ZERO_KEYS);
+        const pieces = r.pages.filter((p) => p.firstBar === 2);
+        expect(pieces.length).toBeGreaterThan(1);
+        expect(pieces[0]!.start).toBe(r.geometry.x[2]!);
+        expect(pieces.at(-1)!.end).toBe(barEnd(r.geometry, 2));
+      }
+    }
+  });
+
   test('ignores labels at or past the end of the song', () => {
     const rows = [row([6 * BAR], [1000])];
     const g = geometryOf(model, rows);

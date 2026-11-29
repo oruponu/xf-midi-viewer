@@ -97,8 +97,14 @@ export function fitPages(
     if (p.start === g.x[f] && p.end === g.x[p.lastBar]! + g.width[p.lastBar]!) {
       return { ...p, start: cur.x[f]!, end: cur.x[p.lastBar]! + cur.width[p.lastBar]! };
     }
+    // The view compares a piece's ends with the bar's, so those are taken as they are.
     const shift = cur.x[f]! - g.x[f]!;
-    return { ...p, start: p.start + shift, end: p.end + shift };
+    const end = g.x[f]! + g.width[f]!;
+    return {
+      ...p,
+      start: p.start === g.x[f] ? cur.x[f]! : p.start + shift,
+      end: p.end === end ? cur.x[f]! + cur.width[f]! : p.end + shift,
+    };
   });
   return { geometry: cur, pages };
 }
