@@ -710,7 +710,8 @@
   margin-inline: auto;
 }
 
-.viewer-tabs {
+.viewer-tabs,
+.settings-tabs {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
@@ -721,7 +722,8 @@
   background: color-mix(in srgb, var(--surface) 72%, var(--bg));
 }
 
-.viewer-tab {
+.viewer-tab,
+.settings-tab {
   min-width: 0;
   min-height: 40px;
   border: 1px solid transparent;
@@ -736,19 +738,22 @@
   cursor: pointer;
 }
 
-.viewer-tab:hover {
+.viewer-tab:hover,
+.settings-tab:hover {
   color: var(--text-h);
   background: color-mix(in srgb, var(--bg) 70%, transparent);
 }
 
-.viewer-tab[aria-selected='true'] {
+.viewer-tab[aria-selected='true'],
+.settings-tab[aria-selected='true'] {
   border-color: var(--border);
   background: var(--bg);
   color: var(--text-h);
   box-shadow: 0 1px 4px color-mix(in srgb, var(--text-h) 10%, transparent);
 }
 
-.viewer-tab-label {
+.viewer-tab-label,
+.settings-tab-label {
   font-size: 14px;
   font-weight: 700;
   line-height: 1.2;
@@ -1708,7 +1713,7 @@
 .settings-dialog-inner {
   display: flex;
   flex-direction: column;
-  max-height: 80vh;
+  height: min(560px, 80vh);
 }
 
 .settings-dialog-header {
@@ -1727,7 +1732,24 @@
   color: var(--text-h);
 }
 
+.settings-tabs {
+  gap: 4px;
+  margin: 12px 16px 0;
+}
+
+.settings-tab {
+  min-height: 36px;
+  padding: 6px 4px;
+}
+
+.settings-tab-label {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 .settings-dialog-body {
+  flex: 1;
+  min-height: 0;
   padding: 16px 20px 20px;
   overflow-y: auto;
 }

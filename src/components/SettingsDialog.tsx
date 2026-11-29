@@ -1,12 +1,29 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { Library } from '../hooks/useLibrary.ts';
 import type { MidiPlayer } from '../hooks/useMidiPlayer.ts';
 import type { Settings } from '../hooks/useSettings.ts';
 import { BUILTIN_OUTPUT_ID } from '../lib/player/outputSelection.ts';
 import { BUNDLED_SOUND_BANK } from '../lib/synth/soundBank.ts';
+import { tabIndexForKey } from '../lib/tabNavigation.ts';
 import type { BuiltinSynth } from '../hooks/useBuiltinSynth.ts';
 import { CloseIcon } from './CloseIcon.tsx';
 import { LibraryFolderButton } from './LibraryFolderButton.tsx';
+
+type SettingsTabId = 'view' | 'playback' | 'library' | 'about';
+
+const SETTINGS_TABS: { id: SettingsTabId; label: string }[] = [
+  { id: 'view', label: '表示' },
+  { id: 'playback', label: '再生' },
+  { id: 'library', label: '曲の一覧' },
+  { id: 'about', label: '情報' },
+];
+
+const SETTINGS_PANEL_ID = 'settings-panel';
+
+function settingsTabId(id: SettingsTabId): string {
+  return `settings-tab-${id}`;
+}
 
 export type PlayerOutputProps = Pick<
   MidiPlayer,
@@ -36,6 +53,7 @@ export function SettingsDialog({
   onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const [activeTab, setActiveTab] = useState<SettingsTabId>('view');
 
   useEffect(() => {
     const el = dialogRef.current;
@@ -71,172 +89,238 @@ export function SettingsDialog({
             <CloseIcon />
           </button>
         </header>
-        <div className="settings-dialog-body">
-          <section className="settings-section">
-            <h3>自動スクロール</h3>
-            <div className="settings-card">
-              <ToggleRow
-                label="リードシート"
-                checked={settings.autoScrollLeadSheet}
-                onChange={(v) => onChange({ autoScrollLeadSheet: v })}
-              />
-              <ToggleRow
-                label="歌詞"
-                checked={settings.autoScrollLyrics}
-                onChange={(v) => onChange({ autoScrollLyrics: v })}
-              />
-            </div>
-            <p className="settings-section-desc">
-              再生位置に合わせてビューを自動でスクロールします
-            </p>
-          </section>
-
-          <section className="settings-section">
-            <h3>リードシート</h3>
-            <div className="settings-card">
-              <ToggleRow
-                label="コードをディグリーネームで表示"
-                checked={settings.chordDegrees}
-                onChange={(v) => onChange({ chordDegrees: v })}
-              />
-            </div>
-          </section>
-
-          <section className="settings-section">
-            <h3>譜面</h3>
-            <div className="settings-card">
-              <ToggleRow
-                label="ページ単位で表示"
-                checked={settings.scorePaged}
-                onChange={(v) => onChange({ scorePaged: v })}
-              />
-            </div>
-            <p className="settings-section-desc">
-              再生位置に合わせて流さずにページごとに切り替えます
-            </p>
-          </section>
-
-          <section className="settings-section">
-            <h3>カラオケビュー</h3>
-            <div className="settings-card">
-              <ToggleRow
-                label="音程バー"
-                checked={settings.showPitchBar}
-                onChange={(v) => onChange({ showPitchBar: v })}
-              />
-            </div>
-          </section>
-
-          <section className="settings-section">
-            <h3>移調</h3>
-            <div className="settings-card">
-              <ToggleRow
-                label="キーを C / Am に固定"
-                checked={settings.fixKeyToC}
-                onChange={(v) => onChange({ fixKeyToC: v })}
-              />
-            </div>
-            <p className="settings-section-desc">転調のたびに C または Am に移調して再生します</p>
-          </section>
-
-          <section className="settings-section">
-            <h3>曲の一覧</h3>
-            <div className="settings-card">
-              <div className="settings-midi">
-                <p className="settings-midi-status">
-                  選択中のフォルダ: {library.folderName ?? '未選択'}
+        <SettingsTabs activeTab={activeTab} onChange={setActiveTab} />
+        <div
+          key={activeTab}
+          id={SETTINGS_PANEL_ID}
+          className="settings-dialog-body"
+          role="tabpanel"
+          aria-labelledby={settingsTabId(activeTab)}
+        >
+          {activeTab === 'view' && (
+            <>
+              <section className="settings-section">
+                <h3>自動スクロール</h3>
+                <div className="settings-card">
+                  <ToggleRow
+                    label="リードシート"
+                    checked={settings.autoScrollLeadSheet}
+                    onChange={(v) => onChange({ autoScrollLeadSheet: v })}
+                  />
+                  <ToggleRow
+                    label="歌詞"
+                    checked={settings.autoScrollLyrics}
+                    onChange={(v) => onChange({ autoScrollLyrics: v })}
+                  />
+                </div>
+                <p className="settings-section-desc">
+                  再生位置に合わせてビューを自動でスクロールします
                 </p>
-                <div className="settings-midi-row">
-                  <LibraryFolderButton
-                    library={library}
-                    mode="replace"
-                    className="midi-request-button"
-                  >
-                    {library.folderName === null ? 'フォルダを選択' : 'フォルダを変更'}
-                  </LibraryFolderButton>
-                  {library.sourceKind === 'folder' && (
-                    <button
+              </section>
+
+              <section className="settings-section">
+                <h3>リードシート</h3>
+                <div className="settings-card">
+                  <ToggleRow
+                    label="コードをディグリーネームで表示"
+                    checked={settings.chordDegrees}
+                    onChange={(v) => onChange({ chordDegrees: v })}
+                  />
+                </div>
+              </section>
+
+              <section className="settings-section">
+                <h3>譜面</h3>
+                <div className="settings-card">
+                  <ToggleRow
+                    label="ページ単位で表示"
+                    checked={settings.scorePaged}
+                    onChange={(v) => onChange({ scorePaged: v })}
+                  />
+                </div>
+                <p className="settings-section-desc">
+                  再生位置に合わせて流さずにページごとに切り替えます
+                </p>
+              </section>
+
+              <section className="settings-section">
+                <h3>カラオケビュー</h3>
+                <div className="settings-card">
+                  <ToggleRow
+                    label="音程バー"
+                    checked={settings.showPitchBar}
+                    onChange={(v) => onChange({ showPitchBar: v })}
+                  />
+                </div>
+              </section>
+            </>
+          )}
+
+          {activeTab === 'playback' && (
+            <>
+              <section className="settings-section">
+                <h3>出力</h3>
+                <div className="settings-card">
+                  <OutputControl player={player} />
+                </div>
+                <p className="settings-section-desc">再生に使う音源を選択します</p>
+              </section>
+
+              <section className="settings-section">
+                <h3>移調</h3>
+                <div className="settings-card">
+                  <ToggleRow
+                    label="キーを C / Am に固定"
+                    checked={settings.fixKeyToC}
+                    onChange={(v) => onChange({ fixKeyToC: v })}
+                  />
+                </div>
+                <p className="settings-section-desc">
+                  転調のたびに C または Am に移調して再生します
+                </p>
+              </section>
+            </>
+          )}
+
+          {activeTab === 'library' && (
+            <section className="settings-section">
+              <h3>フォルダ</h3>
+              <div className="settings-card">
+                <div className="settings-midi">
+                  <p className="settings-midi-status">
+                    選択中のフォルダ: {library.folderName ?? '未選択'}
+                  </p>
+                  <div className="settings-midi-row">
+                    <LibraryFolderButton
+                      library={library}
+                      mode="replace"
                       className="midi-request-button"
-                      type="button"
-                      onClick={library.rereadAll}
                     >
-                      全曲を読み直す
-                    </button>
-                  )}
+                      {library.folderName === null ? 'フォルダを選択' : 'フォルダを変更'}
+                    </LibraryFolderButton>
+                    {library.sourceKind === 'folder' && (
+                      <button
+                        className="midi-request-button"
+                        type="button"
+                        onClick={library.rereadAll}
+                      >
+                        全曲を読み直す
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-            <p className="settings-section-desc">曲の一覧に使うフォルダを選択します</p>
-            {library.sourceKind === 'folder' && (
-              <p className="settings-section-desc">
-                同じ名前のまま中身が変わった曲があるときに使います
-              </p>
-            )}
-          </section>
+              <p className="settings-section-desc">曲の一覧に使うフォルダを選択します</p>
+              {library.sourceKind === 'folder' && (
+                <p className="settings-section-desc">
+                  同じ名前のまま中身が変わった曲があるときに使います
+                </p>
+              )}
+            </section>
+          )}
 
-          <section className="settings-section">
-            <h3>出力</h3>
-            <div className="settings-card">
-              <OutputControl player={player} />
-            </div>
-            <p className="settings-section-desc">再生に使う音源を選択します</p>
-          </section>
-
-          <section className="settings-section">
-            <h3>ライセンス</h3>
-            <div className="settings-card">
-              <ul className="settings-license-list">
-                <li>
-                  <a
-                    href={`${import.meta.env.BASE_URL}third-party-licenses.txt`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    使用しているライブラリのライセンス
-                  </a>
-                </li>
-                <li>
-                  内蔵音源 GeneralUser GS（S. Christian Collins）:{' '}
-                  <a
-                    href="https://schristiancollins.com/generaluser.php"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    配布サイト
-                  </a>
-                  {' / '}
-                  <a
-                    href={`${import.meta.env.BASE_URL}soundfonts/GeneralUser-GS-LICENSE.txt`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    ライセンス
-                  </a>
-                </li>
-                <li>
-                  フォント Roboto Mono（The Roboto Mono Project Authors）:{' '}
-                  <a
-                    href="https://github.com/googlefonts/robotomono"
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    配布サイト
-                  </a>
-                  {' / '}
-                  <a
-                    href={`${import.meta.env.BASE_URL}fonts/RobotoMono-OFL.txt`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    ライセンス
-                  </a>
-                </li>
-              </ul>
-            </div>
-          </section>
+          {activeTab === 'about' && (
+            <section className="settings-section">
+              <h3>ライセンス</h3>
+              <div className="settings-card">
+                <ul className="settings-license-list">
+                  <li>
+                    <a
+                      href={`${import.meta.env.BASE_URL}third-party-licenses.txt`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      使用しているライブラリのライセンス
+                    </a>
+                  </li>
+                  <li>
+                    内蔵音源 GeneralUser GS（S. Christian Collins）:{' '}
+                    <a
+                      href="https://schristiancollins.com/generaluser.php"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      配布サイト
+                    </a>
+                    {' / '}
+                    <a
+                      href={`${import.meta.env.BASE_URL}soundfonts/GeneralUser-GS-LICENSE.txt`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      ライセンス
+                    </a>
+                  </li>
+                  <li>
+                    フォント Roboto Mono（The Roboto Mono Project Authors）:{' '}
+                    <a
+                      href="https://github.com/googlefonts/robotomono"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      配布サイト
+                    </a>
+                    {' / '}
+                    <a
+                      href={`${import.meta.env.BASE_URL}fonts/RobotoMono-OFL.txt`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      ライセンス
+                    </a>
+                  </li>
+                </ul>
+              </div>
+            </section>
+          )}
         </div>
       </div>
     </dialog>
+  );
+}
+
+function SettingsTabs({
+  activeTab,
+  onChange,
+}: {
+  activeTab: SettingsTabId;
+  onChange: (id: SettingsTabId) => void;
+}) {
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const current = SETTINGS_TABS.findIndex((tab) => tab.id === activeTab);
+    const next = tabIndexForKey(e.key, current, SETTINGS_TABS.length);
+    if (next === null) return;
+    e.preventDefault();
+    onChange(SETTINGS_TABS[next]!.id);
+    tabRefs.current[next]?.focus();
+  };
+
+  return (
+    <div className="settings-tabs" role="tablist" aria-label="設定の分類" onKeyDown={onKeyDown}>
+      {SETTINGS_TABS.map((tab, i) => {
+        const selected = activeTab === tab.id;
+        return (
+          <button
+            key={tab.id}
+            ref={(el) => {
+              tabRefs.current[i] = el;
+            }}
+            id={settingsTabId(tab.id)}
+            className="settings-tab"
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            aria-controls={SETTINGS_PANEL_ID}
+            tabIndex={selected ? 0 : -1}
+            onClick={() => onChange(tab.id)}
+          >
+            <span className="settings-tab-label">{tab.label}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
