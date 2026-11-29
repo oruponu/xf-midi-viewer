@@ -74,147 +74,165 @@ export function SettingsDialog({
         <div className="settings-dialog-body">
           <section className="settings-section">
             <h3>自動スクロール</h3>
+            <div className="settings-card">
+              <ToggleRow
+                label="リードシート"
+                checked={settings.autoScrollLeadSheet}
+                onChange={(v) => onChange({ autoScrollLeadSheet: v })}
+              />
+              <ToggleRow
+                label="歌詞"
+                checked={settings.autoScrollLyrics}
+                onChange={(v) => onChange({ autoScrollLyrics: v })}
+              />
+            </div>
             <p className="settings-section-desc">
               再生位置に合わせてビューを自動でスクロールします
             </p>
-            <ToggleRow
-              label="リードシート"
-              checked={settings.autoScrollLeadSheet}
-              onChange={(v) => onChange({ autoScrollLeadSheet: v })}
-            />
-            <ToggleRow
-              label="歌詞"
-              checked={settings.autoScrollLyrics}
-              onChange={(v) => onChange({ autoScrollLyrics: v })}
-            />
           </section>
 
           <section className="settings-section">
             <h3>リードシート</h3>
-            <p className="settings-section-desc">リードシートの表示内容を切り替えます</p>
-            <ToggleRow
-              label="コードをディグリーネームで表示"
-              checked={settings.chordDegrees}
-              onChange={(v) => onChange({ chordDegrees: v })}
-            />
-          </section>
-
-          <section className="settings-section">
-            <h3>譜面</h3>
-            <p className="settings-section-desc">
-              再生位置に合わせて流さずにページごとに切り替えます
-            </p>
-            <ToggleRow
-              label="ページ単位で表示"
-              checked={settings.scorePaged}
-              onChange={(v) => onChange({ scorePaged: v })}
-            />
-          </section>
-
-          <section className="settings-section">
-            <h3>カラオケビュー</h3>
-            <p className="settings-section-desc">カラオケビューの表示内容を切り替えます</p>
-            <ToggleRow
-              label="音程バー"
-              checked={settings.showPitchBar}
-              onChange={(v) => onChange({ showPitchBar: v })}
-            />
-          </section>
-
-          <section className="settings-section">
-            <h3>移調</h3>
-            <p className="settings-section-desc">転調のたびに C または Am に移調して再生します</p>
-            <ToggleRow
-              label="キーを C / Am に固定"
-              checked={settings.fixKeyToC}
-              onChange={(v) => onChange({ fixKeyToC: v })}
-            />
-          </section>
-
-          <section className="settings-section">
-            <h3>曲の一覧</h3>
-            <p className="settings-section-desc">曲の一覧に使うフォルダを選択します</p>
-            <div className="settings-midi">
-              <p className="settings-midi-status">
-                選択中のフォルダ: {library.folderName ?? '未選択'}
-              </p>
-              <div className="settings-midi-row">
-                <LibraryFolderButton
-                  library={library}
-                  mode="replace"
-                  className="midi-request-button"
-                >
-                  {library.folderName === null ? 'フォルダを選択' : 'フォルダを変更'}
-                </LibraryFolderButton>
-                {library.sourceKind === 'folder' && (
-                  <button className="midi-request-button" type="button" onClick={library.rereadAll}>
-                    全曲を読み直す
-                  </button>
-                )}
-              </div>
-              {library.sourceKind === 'folder' && (
-                <p className="settings-section-desc">
-                  同じ名前のまま中身が変わった曲があるときに使います
-                </p>
-              )}
+            <div className="settings-card">
+              <ToggleRow
+                label="コードをディグリーネームで表示"
+                checked={settings.chordDegrees}
+                onChange={(v) => onChange({ chordDegrees: v })}
+              />
             </div>
           </section>
 
           <section className="settings-section">
+            <h3>譜面</h3>
+            <div className="settings-card">
+              <ToggleRow
+                label="ページ単位で表示"
+                checked={settings.scorePaged}
+                onChange={(v) => onChange({ scorePaged: v })}
+              />
+            </div>
+            <p className="settings-section-desc">
+              再生位置に合わせて流さずにページごとに切り替えます
+            </p>
+          </section>
+
+          <section className="settings-section">
+            <h3>カラオケビュー</h3>
+            <div className="settings-card">
+              <ToggleRow
+                label="音程バー"
+                checked={settings.showPitchBar}
+                onChange={(v) => onChange({ showPitchBar: v })}
+              />
+            </div>
+          </section>
+
+          <section className="settings-section">
+            <h3>移調</h3>
+            <div className="settings-card">
+              <ToggleRow
+                label="キーを C / Am に固定"
+                checked={settings.fixKeyToC}
+                onChange={(v) => onChange({ fixKeyToC: v })}
+              />
+            </div>
+            <p className="settings-section-desc">転調のたびに C または Am に移調して再生します</p>
+          </section>
+
+          <section className="settings-section">
+            <h3>曲の一覧</h3>
+            <div className="settings-card">
+              <div className="settings-midi">
+                <p className="settings-midi-status">
+                  選択中のフォルダ: {library.folderName ?? '未選択'}
+                </p>
+                <div className="settings-midi-row">
+                  <LibraryFolderButton
+                    library={library}
+                    mode="replace"
+                    className="midi-request-button"
+                  >
+                    {library.folderName === null ? 'フォルダを選択' : 'フォルダを変更'}
+                  </LibraryFolderButton>
+                  {library.sourceKind === 'folder' && (
+                    <button
+                      className="midi-request-button"
+                      type="button"
+                      onClick={library.rereadAll}
+                    >
+                      全曲を読み直す
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+            <p className="settings-section-desc">曲の一覧に使うフォルダを選択します</p>
+            {library.sourceKind === 'folder' && (
+              <p className="settings-section-desc">
+                同じ名前のまま中身が変わった曲があるときに使います
+              </p>
+            )}
+          </section>
+
+          <section className="settings-section">
             <h3>出力</h3>
+            <div className="settings-card">
+              <OutputControl player={player} />
+            </div>
             <p className="settings-section-desc">再生に使う音源を選択します</p>
-            <OutputControl player={player} />
           </section>
 
           <section className="settings-section">
             <h3>ライセンス</h3>
-            <ul className="settings-license-list">
-              <li>
-                <a
-                  href={`${import.meta.env.BASE_URL}third-party-licenses.txt`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  使用しているライブラリのライセンス
-                </a>
-              </li>
-              <li>
-                内蔵音源 GeneralUser GS（S. Christian Collins）:{' '}
-                <a
-                  href="https://schristiancollins.com/generaluser.php"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  配布サイト
-                </a>
-                {' / '}
-                <a
-                  href={`${import.meta.env.BASE_URL}soundfonts/GeneralUser-GS-LICENSE.txt`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  ライセンス
-                </a>
-              </li>
-              <li>
-                フォント Roboto Mono（The Roboto Mono Project Authors）:{' '}
-                <a
-                  href="https://github.com/googlefonts/robotomono"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  配布サイト
-                </a>
-                {' / '}
-                <a
-                  href={`${import.meta.env.BASE_URL}fonts/RobotoMono-OFL.txt`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  ライセンス
-                </a>
-              </li>
-            </ul>
+            <div className="settings-card">
+              <ul className="settings-license-list">
+                <li>
+                  <a
+                    href={`${import.meta.env.BASE_URL}third-party-licenses.txt`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    使用しているライブラリのライセンス
+                  </a>
+                </li>
+                <li>
+                  内蔵音源 GeneralUser GS（S. Christian Collins）:{' '}
+                  <a
+                    href="https://schristiancollins.com/generaluser.php"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    配布サイト
+                  </a>
+                  {' / '}
+                  <a
+                    href={`${import.meta.env.BASE_URL}soundfonts/GeneralUser-GS-LICENSE.txt`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    ライセンス
+                  </a>
+                </li>
+                <li>
+                  フォント Roboto Mono（The Roboto Mono Project Authors）:{' '}
+                  <a
+                    href="https://github.com/googlefonts/robotomono"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    配布サイト
+                  </a>
+                  {' / '}
+                  <a
+                    href={`${import.meta.env.BASE_URL}fonts/RobotoMono-OFL.txt`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    ライセンス
+                  </a>
+                </li>
+              </ul>
+            </div>
           </section>
         </div>
       </div>
@@ -364,7 +382,7 @@ function SoundBankControl({ builtin, disabled }: { builtin: BuiltinSynth; disabl
           {builtin.notice}
         </p>
       )}
-      <p className="settings-section-desc">スマホでは大きな SoundFont は避けてください</p>
+      <p className="settings-midi-status">スマホでは大きな SoundFont は避けてください</p>
     </div>
   );
 }
