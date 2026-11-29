@@ -20,7 +20,7 @@ const DEFAULT_SETTINGS: Settings = {
   autoScrollLyrics: true,
   showPitchBar: true,
   chordDegrees: false,
-  scorePaged: false,
+  scorePaged: true,
   fixKeyToC: false,
   libraryDocked: false,
   theme: 'system',
