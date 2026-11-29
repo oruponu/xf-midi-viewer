@@ -12,10 +12,10 @@ export interface ScorePage {
   lastBar: number;
 }
 
-// Pages tile the strip. A bar wider than the page is cut into pages of its own. reach gives the
-// right end of a page of bars first to last, labels that hang past its last barline included. A
-// longer page may reach less far, as its last bar may have less hanging past it, so every page
-// whose bars fit is tried.
+// Pages tile the strip. reach gives the right end of a page of bars first to last, labels that
+// hang past its last barline included. A longer page may reach less far, as its last bar may have
+// less hanging past it, so every page whose bars fit is tried. A bar that does not fit alone is
+// cut into pages of its own, the last of which also holds what hangs past it when that fits a page.
 export function buildScorePages(
   g: BarGeometry,
   pageWidth: number,
@@ -27,16 +27,22 @@ export function buildScorePages(
   while (bi < g.width.length) {
     const start = g.x[bi]!;
     const barEnd = start + g.width[bi]!;
-    if (g.width[bi]! > width) {
-      for (let x = start; x < barEnd; x += width) {
+    let last = -1;
+    for (let l = bi; l < g.width.length && g.x[l]! + g.width[l]! - start <= width; l++) {
+      if (reach(bi, l) - start <= width) last = l;
+    }
+    if (last < 0) {
+      const over = reach(bi, bi) - barEnd;
+      // The last piece starts where it leaves room for what hangs past the bar.
+      const cut = over > 0 && over < width ? Math.max(start, barEnd - (width - over)) : barEnd;
+      for (let x = start; x < cut; x += width) {
+        pages.push({ start: x, end: Math.min(x + width, cut), firstBar: bi, lastBar: bi });
+      }
+      for (let x = cut; x < barEnd; x += width) {
         pages.push({ start: x, end: Math.min(x + width, barEnd), firstBar: bi, lastBar: bi });
       }
       bi += 1;
       continue;
-    }
-    let last = bi;
-    for (let l = bi; l < g.width.length && g.x[l]! + g.width[l]! - start <= width; l++) {
-      if (reach(bi, l) - start <= width) last = l;
     }
     pages.push({ start, end: g.x[last]! + g.width[last]!, firstBar: bi, lastBar: last });
     bi = last + 1;

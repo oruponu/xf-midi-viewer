@@ -129,18 +129,21 @@ describe('fitPages', () => {
     expect(p.end - p.start).toBeCloseTo(WIDTH + 40, 3);
   });
 
-  test('leaves a page whose labels do not fit as it is', () => {
+  test('cuts a bar whose labels do not fit and leaves it as it is', () => {
     const rows = [row([2 * BAR + LAST_BEAT], [400])];
     const g = geometryOf(model, []);
     const r = fitPages(g, model.bars, rows, WIDTH, ZERO_KEYS);
     expect(spans(r.pages)).toEqual([
       [0, 1],
       [2, 2],
+      [2, 2],
       [3, 4],
       [5, 5],
     ]);
     expect(r.geometry.width[2]).toBe(g.width[2]!);
-    expect(r.pages[2]!.end - r.pages[2]!.start).toBeCloseTo(WIDTH, 3);
+    const last = r.pages[2]!;
+    expect(labelReach(r.geometry, model.bars, rows, 2, 2) - last.start).toBeLessThanOrEqual(WIDTH);
+    expect(r.pages[3]!.end - r.pages[3]!.start).toBeCloseTo(WIDTH, 3);
     expect(Number.isFinite(r.geometry.total)).toBe(true);
   });
 
