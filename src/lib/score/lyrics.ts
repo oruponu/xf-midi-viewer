@@ -1,5 +1,5 @@
 import type { LyricSyllable } from '../xf/lyrics.ts';
-import { barAtX, tickToX } from './geometry.ts';
+import { placeLabels } from './labels.ts';
 import type { BarGeometry } from './geometry.ts';
 import type { ScoreModel, ScoreStaff } from './notation.ts';
 import { SIXTEENTH } from './subdivision.ts';
@@ -99,8 +99,8 @@ export function lyricAnchorTicks(
   return syllables.map((s) => nearestOnset(onsets, s.tick, within)?.tick ?? s.tick);
 }
 
-// Each syllable starts at the note it is sung on, or right of the syllable before it when that
-// one is too wide. widths[i] is the width of syllables[i] in score units.
+// Each syllable is anchored to the note it is sung on. widths[i] is the width of syllables[i] in
+// score units.
 export function placeLyrics(
   model: ScoreModel,
   geometry: BarGeometry,
@@ -108,14 +108,12 @@ export function placeLyrics(
   syllables: readonly LyricSyllable[],
   widths: readonly number[],
   gap: number,
+  pageBars?: readonly number[],
 ): PlacedLyric[] {
-  if (!model.staves[staffIndex] || model.bars.length === 0) return [];
+  if (!model.staves[staffIndex]) return [];
   const anchors = lyricAnchorTicks(model, staffIndex, syllables);
-  let free = -Infinity;
-  return syllables.map((syllable, i) => {
-    const anchor = tickToX(geometry, model.bars, anchors[i]!);
-    const x = Math.max(anchor, free);
-    free = x + (widths[i] ?? 0) + gap;
-    return { syllable, bar: barAtX(geometry, x), x };
-  });
+  return placeLabels(geometry, model.bars, anchors, widths, gap, pageBars).map((label, i) => ({
+    syllable: syllables[i]!,
+    ...label,
+  }));
 }

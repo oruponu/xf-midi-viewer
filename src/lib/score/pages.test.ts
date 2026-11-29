@@ -13,6 +13,7 @@ import {
   turnPage,
   wheelTurn,
 } from './pages.ts';
+import type { ScorePage } from './pages.ts';
 
 const BAR = 1920;
 
@@ -44,6 +45,7 @@ function geometryOf(widths: number[]): BarGeometry {
     noteStart: x.map((v) => v + LEFT_PAD),
     breakTicks: widths.map(() => [0, BAR]),
     breakOffsets: widths.map((w) => [0, w]),
+    breakWeights: widths.map(() => [1]),
     total: cursor,
   };
 }
@@ -63,6 +65,52 @@ describe('buildScorePages', () => {
       { start: 3500, end: 4500, firstBar: 5, lastBar: 5 },
       { start: 4500, end: 5000, firstBar: 5, lastBar: 5 },
       { start: 5000, end: 5200, firstBar: 6, lastBar: 6 },
+    ]);
+  });
+
+  const overhangAt = (geo: BarGeometry, bar: number, by: number) => (_: number, l: number) =>
+    geo.x[l]! + geo.width[l]! + (l === bar ? by : 0);
+  const spans = (ps: ScorePage[]) => ps.map((p) => [p.firstBar, p.lastBar]);
+
+  test('takes off only the overhang of the last bar of each page', () => {
+    const geo = geometryOf([400, 400, 400, 400]);
+    expect(spans(buildScorePages(geo, 1000, overhangAt(geo, 1, 300)))).toEqual([
+      [0, 0],
+      [1, 2],
+      [3, 3],
+    ]);
+  });
+
+  test('takes the next bar in when it ends the page within the width', () => {
+    const geo = geometryOf([300, 500, 150]);
+    expect(spans(buildScorePages(geo, 1000, overhangAt(geo, 1, 300)))).toEqual([[0, 2]]);
+  });
+
+  test('cuts a bar whose labels do not fit so that its last piece holds them', () => {
+    const geo = geometryOf([600, 600]);
+    expect(buildScorePages(geo, 1000, overhangAt(geo, 0, 500))).toEqual([
+      { start: 0, end: 100, firstBar: 0, lastBar: 0 },
+      { start: 100, end: 600, firstBar: 0, lastBar: 0 },
+      { start: 600, end: 1200, firstBar: 1, lastBar: 1 },
+    ]);
+  });
+
+  test('cuts the rest of such a bar by the page width', () => {
+    const geo = geometryOf([2600, 600]);
+    expect(buildScorePages(geo, 1000, overhangAt(geo, 0, 999.5))).toEqual([
+      { start: 0, end: 1000, firstBar: 0, lastBar: 0 },
+      { start: 1000, end: 2000, firstBar: 0, lastBar: 0 },
+      { start: 2000, end: 2599.5, firstBar: 0, lastBar: 0 },
+      { start: 2599.5, end: 2600, firstBar: 0, lastBar: 0 },
+      { start: 2600, end: 3200, firstBar: 1, lastBar: 1 },
+    ]);
+  });
+
+  test('puts a bar alone when its labels are wider than the page', () => {
+    const geo = geometryOf([600, 600]);
+    expect(buildScorePages(geo, 1000, overhangAt(geo, 0, 1000))).toEqual([
+      { start: 0, end: 600, firstBar: 0, lastBar: 0 },
+      { start: 600, end: 1200, firstBar: 1, lastBar: 1 },
     ]);
   });
 

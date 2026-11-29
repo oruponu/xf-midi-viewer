@@ -29,6 +29,8 @@ export interface BarGeometry {
   // x of each past noteStart. The last x reaches the next bar's noteStart.
   breakTicks: number[][];
   breakOffsets: number[][];
+  // How readily each segment between breakTicks takes extra width.
+  breakWeights: number[][];
   total: number;
 }
 
@@ -106,6 +108,7 @@ function labelSpans(model: ScoreModel, rows: readonly LabelRow[]): LabelSpan[][]
 interface BarBreaks {
   ticks: number[];
   offsets: number[];
+  weights: number[];
   // The bar's width past its prefix, final barline room aside.
   body: number;
 }
@@ -129,6 +132,7 @@ function scrollingBreaks(
   return {
     ticks: tailStart > 0 ? [0, tailStart, bar.ticks] : [0, bar.ticks],
     offsets: tailStart > 0 ? [0, tailX, endX] : [0, endX],
+    weights: tailStart > 0 ? [0, 0] : [0],
     body: bar.ticks * pxPerTick + tailRoom,
   };
 }
@@ -155,7 +159,7 @@ function pagedBreaks(
   for (const w of s.widths) offsets.push(offsets.at(-1)! + w);
   const body = offsets.at(-1)!;
   offsets[offsets.length - 1] = body + nextPrefix;
-  return { ticks: s.ticks, offsets, body };
+  return { ticks: s.ticks, offsets, weights: s.weights, body };
 }
 
 // Without perBar one rate spans the song, so the score scrolls at a steady speed. Ticks map to x
@@ -181,6 +185,7 @@ export function buildGeometry(
     noteStart: [],
     breakTicks: [],
     breakOffsets: [],
+    breakWeights: [],
     total: 0,
   };
   let cursor = 0;
@@ -196,11 +201,46 @@ export function buildGeometry(
     g.noteStart.push(cursor + prefix[bi]! + LEFT_PAD);
     g.breakTicks.push(breaks.ticks);
     g.breakOffsets.push(breaks.offsets);
+    g.breakWeights.push(breaks.weights);
     g.width.push(prefix[bi]! + breaks.body + endRoom);
     cursor += g.width.at(-1)!;
   });
   g.total = cursor;
   return g;
+}
+
+// Spreads extra over the segments of bars first to last by weight, and moves the bars after them.
+export function stretchBars(
+  g: BarGeometry,
+  first: number,
+  last: number,
+  extra: number,
+): BarGeometry {
+  let weight = 0;
+  for (let bi = first; bi <= last; bi++) for (const w of g.breakWeights[bi]!) weight += w;
+  if (extra <= 0 || weight <= 0) return g;
+  const s: BarGeometry = {
+    ...g,
+    x: [...g.x],
+    width: [...g.width],
+    noteStart: [...g.noteStart],
+    breakOffsets: [...g.breakOffsets],
+    total: g.total + extra,
+  };
+  let shift = 0;
+  for (let bi = first; bi < g.width.length; bi++) {
+    s.x[bi]! += shift;
+    s.noteStart[bi]! += shift;
+    if (bi > last) continue;
+    let grown = 0;
+    s.breakOffsets[bi] = g.breakOffsets[bi]!.map((o, j) => {
+      if (j > 0) grown += (extra * g.breakWeights[bi]![j - 1]!) / weight;
+      return o + grown;
+    });
+    s.width[bi]! += grown;
+    shift += grown;
+  }
+  return s;
 }
 
 // Linear between breaks, and exact at them.
@@ -247,19 +287,6 @@ function lastAtOrBefore(starts: readonly number[], x: number, last = starts.leng
 
 export function barAtX(g: BarGeometry, x: number): number {
   return lastAtOrBefore(g.x, x);
-}
-
-// The most any label reaches past the end of the bar it sits in. widths[i] is the width of
-// placed[i].
-export function labelOverhang(
-  placed: readonly { bar: number; x: number }[],
-  widths: readonly number[],
-  geometry: BarGeometry,
-): number {
-  return placed.reduce((max, label, i) => {
-    const barEnd = geometry.x[label.bar]! + geometry.width[label.bar]!;
-    return Math.max(max, label.x + (widths[i] ?? 0) - barEnd);
-  }, 0);
 }
 
 export function xToTick(g: BarGeometry, bars: readonly ScoreBar[], x: number): number {

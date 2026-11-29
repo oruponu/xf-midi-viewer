@@ -3,11 +3,11 @@ import {
   barAtTick,
   barAtX,
   buildGeometry,
-  labelOverhang,
   LAST_ITEM_ROOM,
   offsetInBar,
   staffOverhang,
   stemReach,
+  stretchBars,
   tickToX,
   xToTick,
 } from './geometry.ts';
@@ -84,28 +84,6 @@ function slopeAt(g: BarGeometry, bars: readonly ScoreBar[], tick: number): numbe
 // The slope before the last segment, or of the whole bar when it has nothing before it.
 const rate = (g: BarGeometry, bi: number) => slopeOf(g, bi, 0);
 const tailStart = (g: BarGeometry, bi: number) => g.breakTicks[bi]!.at(-2)!;
-
-describe('labelOverhang', () => {
-  const barEnd = (bi: number) => geometry.x[bi]! + geometry.width[bi]!;
-
-  test('returns how far the widest label reaches past the end of its bar', () => {
-    const placed = [
-      { bar: 0, x: geometry.x[0]! },
-      { bar: 0, x: barEnd(0) - 30 },
-      { bar: 1, x: barEnd(1) - 30 },
-    ];
-    expect(labelOverhang(placed, [10, 80, 60], geometry)).toBe(50);
-  });
-
-  test('is zero when every label ends inside its bar', () => {
-    const placed = [
-      { bar: 0, x: geometry.x[0]! },
-      { bar: 1, x: geometry.x[1]! },
-    ];
-    expect(labelOverhang(placed, [1, 1], geometry)).toBe(0);
-    expect(labelOverhang([], [], geometry)).toBe(0);
-  });
-});
 
 describe('buildGeometry', () => {
   test('uses one rate across a bar with no signature after it', () => {
@@ -341,6 +319,61 @@ describe('buildGeometry per bar with labels', () => {
   });
 });
 
+describe('stretchBars', () => {
+  const paged = buildGeometry(MODEL, (bi) => PREFIX[bi]!, { labels: [] });
+  const segments = (g: BarGeometry, bi: number) =>
+    g.breakOffsets[bi]!.slice(1).map((o, k) => o - g.breakOffsets[bi]![k]!);
+
+  test('spreads the extra width over the segments of the bars by weight', () => {
+    const s = stretchBars(paged, 0, 1, 100);
+    const weights = [...paged.breakWeights[0]!, ...paged.breakWeights[1]!];
+    const total = weights.reduce((a, b) => a + b, 0);
+    const grown = [0, 1].flatMap((bi) =>
+      segments(s, bi).map((w, k) => w - segments(paged, bi)[k]!),
+    );
+    expect(grown).toHaveLength(weights.length);
+    grown.forEach((e, k) => expect(e).toBeCloseTo((100 * weights[k]!) / total, 9));
+  });
+
+  test('keeps the prefixes and the final barline room', () => {
+    const s = stretchBars(paged, 0, 2, 100);
+    expect(s.prefix).toEqual(paged.prefix);
+    for (const bi of [0, 1, 2]) {
+      expect(s.noteStart[bi]! - s.x[bi]!).toBeCloseTo(paged.noteStart[bi]! - paged.x[bi]!, 9);
+      expect(s.width[bi]! - s.breakOffsets[bi]!.at(-1)!).toBeCloseTo(
+        paged.width[bi]! - paged.breakOffsets[bi]!.at(-1)!,
+        9,
+      );
+    }
+  });
+
+  test('shifts the bars after the stretched ones', () => {
+    const s = stretchBars(paged, 0, 1, 100);
+    expect(s.x[2]).toBeCloseTo(paged.x[2]! + 100, 9);
+    expect(s.noteStart[2]).toBeCloseTo(paged.noteStart[2]! + 100, 9);
+    expect(s.width[2]).toBe(paged.width[2]!);
+    expect(s.breakOffsets[2]).toEqual(paged.breakOffsets[2]!);
+    expect(s.total).toBeCloseTo(paged.total + 100, 9);
+  });
+
+  test('leaves the input geometry unchanged', () => {
+    const before = structuredClone(paged);
+    stretchBars(paged, 0, 1, 100);
+    expect(paged).toEqual(before);
+  });
+
+  test('returns the geometry as it is without extra width', () => {
+    expect(stretchBars(paged, 0, 1, 0)).toBe(paged);
+  });
+
+  test('gives a scrolling score no weight', () => {
+    expect(geometry.breakWeights).toHaveLength(geometry.breakTicks.length);
+    geometry.breakTicks.forEach((ticks, bi) =>
+      expect(geometry.breakWeights[bi]).toEqual(ticks.slice(1).map(() => 0)),
+    );
+  });
+});
+
 describe('offsetInBar', () => {
   const g: BarGeometry = {
     x: [0],
@@ -349,6 +382,7 @@ describe('offsetInBar', () => {
     noteStart: [16],
     breakTicks: [[0, 100, 300]],
     breakOffsets: [[0, 50, 70]],
+    breakWeights: [[1, 1]],
     total: 100,
   };
   const bars = [{ ...bar(0), ticks: 300 }];
