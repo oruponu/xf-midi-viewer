@@ -1713,7 +1713,7 @@
 .settings-dialog-inner {
   display: flex;
   flex-direction: column;
-  height: min(560px, 80vh);
+  height: min(560px, 80dvh);
 }
 
 .settings-dialog-header {
