@@ -187,63 +187,37 @@ describe('buildGeometry', () => {
 
 describe('buildGeometry per bar', () => {
   const PER_BAR = { labels: [] };
-  // Shortest notes: thirty-seconds in bar 0, eighths in bar 1, a whole note in bar 2.
-  const items = [
-    [item(0, 3), item(3, 3), item(6, 18), item(24, 72)],
-    [item(0, 12), item(12, 12), item(24, 72)],
-    [item(0, 96)],
-  ];
-  const sixteenth = (g: BarGeometry, bi: number) => rate(g, bi) * SIXTEENTH_TICKS;
+  const quarters = [item(0, 24), item(24, 24), item(48, 24), item(72, 24)];
 
-  test("takes each bar's sixteenth width from its own shortest note", () => {
-    const g = buildGeometry(scoreModel(items), () => 0, PER_BAR);
-    expect(sixteenth(g, 0)).toBeCloseTo(40, 9);
-    expect(sixteenth(g, 1)).toBeCloseTo(18, 9);
-    expect(sixteenth(g, 2)).toBeCloseTo(13, 9);
-    expect(g.width[2]).toBeLessThan(g.width[0]!);
+  test('spaces paged bars by note length', () => {
+    const g = buildGeometry(scoreModel([quarters, [item(0, 96)], quarters]), () => 0, PER_BAR);
+    expect(g.width[0]).toBeCloseTo(192, 9);
+    expect(g.width[1]).toBeCloseTo(96, 9);
+    expect(g.width[2]).toBeCloseTo(192 + 10, 9);
   });
 
-  test('takes the shortest note across all staves of a bar', () => {
-    const base = scoreModel([[item(0, 96)], [item(0, 96)]]);
-    const model: ScoreModel = {
-      ...base,
-      staves: [
-        ...base.staves,
-        {
-          ...base.staves[0]!,
-          channel: 1,
-          bars: [[item(0, 3), item(3, 3), item(6, 90)], [item(0, 96)]],
-        },
-      ],
-    };
-    const g = buildGeometry(model, () => 0, PER_BAR);
-    expect(sixteenth(g, 0)).toBeCloseTo(40, 9);
-    expect(sixteenth(g, 1)).toBeCloseTo(13, 9);
+  test("adds the next bar's prefix to the last segment only", () => {
+    const model = scoreModel([quarters, [item(0, 96)]]);
+    const g = buildGeometry(model, (bi) => (bi === 1 ? 40 : 0), PER_BAR);
+    expect(offsetInBar(g, 0, 1440)).toBeCloseTo(144, 9);
+    expect(offsetInBar(g, 0, BAR)).toBeCloseTo(192 + 40, 9);
+    expect(g.width[0]).toBeCloseTo(192, 9);
   });
 
-  test("takes the last item room from the bar's own last item", () => {
-    const g = buildGeometry(
-      scoreModel([
-        [item(0, 90), item(90, 6)],
-        [item(0, 84), item(84, 12)],
-      ]),
-      () => 0,
-      PER_BAR,
-    );
-    expect(sixteenth(g, 0)).toBeCloseTo(LAST_ITEM_ROOM, 9);
-    expect(sixteenth(g, 1)).toBeCloseTo(18, 9);
-  });
-
-  test('leaves the song-wide density unchanged without the option', () => {
+  test('keeps the scrolling geometry without the option', () => {
+    const items = [
+      [item(0, 3), item(3, 3), item(6, 18), item(24, 72)],
+      [item(0, 12), item(12, 12), item(24, 72)],
+      [item(0, 96)],
+    ];
     const g = buildGeometry(scoreModel(items), () => 0);
     for (const bi of g.width.keys()) expect(rate(g, bi)).toBeCloseTo(rate(g, 0), 12);
-    expect(sixteenth(g, 0)).toBeCloseTo(40, 9);
+    expect(rate(g, 0) * SIXTEENTH_TICKS).toBeCloseTo(40, 9);
   });
 });
 
 describe('buildGeometry per bar with labels', () => {
   const GAP = 4;
-  const sixteenth = (g: BarGeometry, bi: number) => rate(g, bi) * SIXTEENTH_TICKS;
   const withLabels = (model: ScoreModel, labels: LabelRow[], prefix = () => 0) =>
     buildGeometry(model, prefix, { labels });
   const notesOnly = (model: ScoreModel, prefix = () => 0) =>
@@ -277,8 +251,7 @@ describe('buildGeometry per bar with labels', () => {
       gap: GAP,
     };
     const g = withLabels(model, [row]);
-    expect(sixteenth(g, 0)).toBeGreaterThanOrEqual((60 + GAP) / 2 - 1e-9);
-    expect(sixteenth(g, 1)).toBeCloseTo(sixteenth(notesOnly(model), 1), 9);
+    expect(g.width[1]).toBeCloseTo(notesOnly(model).width[1]!, 9);
     expectApart(g, model.bars, row);
   });
 
@@ -296,7 +269,7 @@ describe('buildGeometry per bar with labels', () => {
     const shuffled = withLabels(model, [{ ticks: [960, 0, 480], widths: [50, 70, 60], gap: GAP }]);
     const sorted = withLabels(model, [{ ticks: [0, 480, 960], widths: [70, 60, 50], gap: GAP }]);
     expect(shuffled).toEqual(sorted);
-    expect(sixteenth(sorted, 0)).toBeGreaterThan(sixteenth(notesOnly(model), 0));
+    expect(sorted.width[0]).toBeGreaterThan(notesOnly(model).width[0]!);
   });
 
   test('keeps labels in the last segment apart', () => {
@@ -316,12 +289,19 @@ describe('buildGeometry per bar with labels', () => {
     expect(tickToX(g, model.bars, tick) + 60 + GAP).toBeLessThanOrEqual(g.noteStart[2]! + 1e-9);
   });
 
+  test('widens only the segment after a label off the notes', () => {
+    const model = scoreModel([quarters, [item(0, 96, true)], quarters]);
+    const g = withLabels(model, [{ ticks: [BAR + 1680], widths: [60], gap: GAP }]);
+    expect(offsetInBar(g, 1, 1680)).toBeCloseTo(84, 9);
+    expect(g.width[1]).toBeCloseTo(84 + 60 + GAP, 9);
+  });
+
   test("fits the last label of a bar before the next bar's first note", () => {
     const model = scoreModel([[item(0, 84), item(84, 6), item(90, 6)], [item(0, 96)]]);
     const tick = 90 * GRID;
     const g = withLabels(model, [{ ticks: [tick], widths: [80], gap: GAP }]);
     expect(tickToX(g, model.bars, tick) + 80 + GAP).toBeLessThanOrEqual(g.noteStart[1]! + 1e-9);
-    expect(rate(g, 0)).toBeCloseTo(rate(notesOnly(model), 0), 12);
+    expect(offsetInBar(g, 0, tick)).toBeCloseTo(offsetInBar(notesOnly(model), 0, tick), 9);
   });
 
   test('fits the last label of the song before the final barline', () => {
