@@ -710,7 +710,8 @@
   margin-inline: auto;
 }
 
-.viewer-tabs {
+.viewer-tabs,
+.settings-tabs {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
@@ -721,7 +722,8 @@
   background: color-mix(in srgb, var(--surface) 72%, var(--bg));
 }
 
-.viewer-tab {
+.viewer-tab,
+.settings-tab {
   min-width: 0;
   min-height: 40px;
   border: 1px solid transparent;
@@ -736,19 +738,22 @@
   cursor: pointer;
 }
 
-.viewer-tab:hover {
+.viewer-tab:hover,
+.settings-tab:hover {
   color: var(--text-h);
   background: color-mix(in srgb, var(--bg) 70%, transparent);
 }
 
-.viewer-tab[aria-selected='true'] {
+.viewer-tab[aria-selected='true'],
+.settings-tab[aria-selected='true'] {
   border-color: var(--border);
   background: var(--bg);
   color: var(--text-h);
   box-shadow: 0 1px 4px color-mix(in srgb, var(--text-h) 10%, transparent);
 }
 
-.viewer-tab-label {
+.viewer-tab-label,
+.settings-tab-label {
   font-size: 14px;
   font-weight: 700;
   line-height: 1.2;
@@ -1708,7 +1713,7 @@
 .settings-dialog-inner {
   display: flex;
   flex-direction: column;
-  max-height: 80vh;
+  height: min(560px, 80dvh);
 }
 
 .settings-dialog-header {
@@ -1727,24 +1732,51 @@
   color: var(--text-h);
 }
 
+.settings-tabs {
+  gap: 4px;
+  margin: 12px 16px 0;
+}
+
+.settings-tab {
+  min-height: 36px;
+  padding: 6px 4px;
+}
+
+.settings-tab-label {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 .settings-dialog-body {
+  flex: 1;
+  min-height: 0;
   padding: 16px 20px 20px;
   overflow-y: auto;
 }
 
 .settings-section + .settings-section {
-  margin-top: 20px;
+  margin-top: 22px;
 }
 
 .settings-section h3 {
-  margin: 0 0 4px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-h);
+  margin: 0 0 6px 4px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text);
+}
+
+.settings-card {
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.settings-card > .settings-midi {
+  padding: 12px 14px;
 }
 
 .settings-section-desc {
-  margin: 0 0 10px;
+  margin: 6px 4px 0;
   font-size: 12px;
   color: var(--text);
 }
@@ -1754,15 +1786,18 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 0;
-  border-top: 1px solid var(--border);
+  padding: 11px 14px;
   font-size: 14px;
   color: var(--text-h);
   cursor: pointer;
 }
 
+.settings-toggle-row + .settings-toggle-row {
+  border-top: 1px solid var(--border);
+}
+
 .settings-toggle-label {
-  font-weight: 500;
+  font-weight: 400;
 }
 
 .settings-switch {
@@ -1774,7 +1809,7 @@
   margin: 0;
   flex-shrink: 0;
   border-radius: 999px;
-  background: var(--border);
+  background: color-mix(in srgb, var(--text) 40%, transparent);
   cursor: pointer;
   transition: background 0.15s;
 }
@@ -1825,7 +1860,7 @@
 
 .settings-license-list {
   margin: 0;
-  padding-left: 1.2em;
+  padding: 12px 14px 12px calc(14px + 1.2em);
   display: grid;
   gap: 4px;
   font-size: 12px;
@@ -2136,6 +2171,14 @@
   .viewer-tab-label {
     font-size: 12px;
     white-space: nowrap;
+  }
+
+  .settings-tabs {
+    margin-inline: 12px;
+  }
+
+  .settings-tab-label {
+    font-size: 12px;
   }
 
   .lead-sheet {
