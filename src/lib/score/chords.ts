@@ -1,34 +1,22 @@
-import { barAtX, labelOverhang, tickToX } from './geometry.ts';
+import { labelOverhang } from './geometry.ts';
 import type { BarGeometry } from './geometry.ts';
+import { placeLabels } from './labels.ts';
+import type { PlacedLabel } from './labels.ts';
 import type { ScoreModel } from './notation.ts';
 
-export interface PlacedChord {
-  // Bar whose cell holds the chord: the one x falls in.
-  bar: number;
-  // Left edge in score units, on the same axis as BarGeometry.x.
-  x: number;
-}
+export type PlacedChord = PlacedLabel;
 
-// Each chord starts at its tick, or right of the chord before it when that one is too wide.
-// widths[i] is the width of the chord at ticks[i] in score units; the result keeps that order.
+// Chords read from several tracks are not in tick order. widths[i] is the width of the chord at
+// ticks[i] in score units; the result keeps that order.
 export function placeChords(
   model: ScoreModel,
   geometry: BarGeometry,
   ticks: readonly number[],
   widths: readonly number[],
   gap: number,
+  pageBars?: readonly number[],
 ): PlacedChord[] {
-  if (model.bars.length === 0) return [];
-  // Chords read from several tracks are not in tick order.
-  const order = ticks.map((_, i) => i).sort((a, b) => ticks[a]! - ticks[b]!);
-  const placed = new Array<PlacedChord>(ticks.length);
-  let free = -Infinity;
-  for (const i of order) {
-    const x = Math.max(tickToX(geometry, model.bars, ticks[i]!), free);
-    free = x + (widths[i] ?? 0) + gap;
-    placed[i] = { bar: barAtX(geometry, x), x };
-  }
-  return placed;
+  return placeLabels(geometry, model.bars, ticks, widths, gap, pageBars);
 }
 
 // Chords pushed past the end of the score sit in the last bar and run into the room after it, so
