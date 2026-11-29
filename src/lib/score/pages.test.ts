@@ -44,6 +44,7 @@ function geometryOf(widths: number[]): BarGeometry {
     noteStart: x.map((v) => v + LEFT_PAD),
     breakTicks: widths.map(() => [0, BAR]),
     breakOffsets: widths.map((w) => [0, w]),
+    breakWeights: widths.map(() => [1]),
     total: cursor,
   };
 }
