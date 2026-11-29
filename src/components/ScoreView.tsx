@@ -9,16 +9,10 @@ import type { SmfTiming } from '../lib/smf/timing.ts';
 import { formatChordLabel } from '../lib/xf/chordLabel.ts';
 import type { LyricSyllable } from '../lib/xf/lyrics.ts';
 import type { ChordMessage, RehearsalMessage } from '../lib/xf/types.ts';
-import { chordOverhang, placeChords } from '../lib/score/chords.ts';
-import {
-  barAtX,
-  buildGeometry,
-  labelOverhang,
-  staffOverhang,
-  tickToX,
-  xToTick,
-} from '../lib/score/geometry.ts';
-import type { LabelRow } from '../lib/score/geometry.ts';
+import { placeChords } from '../lib/score/chords.ts';
+import { fitPages } from '../lib/score/fit.ts';
+import { barAtX, buildGeometry, staffOverhang, tickToX, xToTick } from '../lib/score/geometry.ts';
+import type { BarGeometry, LabelRow } from '../lib/score/geometry.ts';
 import {
   assignLyrics,
   lyricAnchorTicks,
@@ -30,7 +24,6 @@ import type { PlacedLyric } from '../lib/score/lyrics.ts';
 import { buildScoreModel } from '../lib/score/notation.ts';
 import type { NamedTick, ScoreStaff } from '../lib/score/notation.ts';
 import {
-  buildScorePages,
   createWheelPager,
   dragTurn,
   pageIndexAt,
@@ -81,6 +74,8 @@ const HOST_PAD = 12;
 const STAFF_KEY = 1000;
 // How far before the barline the end of a tie into the next page starts, in score units.
 const TIE_IN_LENGTH = 12;
+// A barline is drawn right of its x, so the last one on a page needs this room past its bar.
+const BARLINE_WIDTH = 1;
 const DRAG_THRESHOLD_PX = 5;
 const WHEEL_LINE_PX = 16;
 const GLIDE_MS = 250;
@@ -305,7 +300,27 @@ export function ScoreView({
     chordLabels,
     chordWidths,
   ]);
-  const geometry = useMemo(
+  const viewportRef = useRef<HTMLDivElement>(null);
+  // Where a page starts, in CSS pixels: right of the clef and key signature column, whose cells
+  // sit HOST_PAD inside it.
+  const signaturePx = useMemo(() => HOST_PAD + measureSignature(model) * SCALE, [model]);
+  const keyChangeWidths = useMemo(
+    () => model.bars.map((_, bi) => measureKeyChange(model, bi)),
+    [model],
+  );
+  // In CSS pixels; 0 until measured.
+  const [viewportWidth, setViewportWidth] = useState(0);
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!paged || !viewport) return;
+    // clientWidth rounds, which may lay a page out past the edge.
+    const measure = () => setViewportWidth(viewport.getBoundingClientRect().width);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [paged, model]);
+  const baseGeometry = useMemo(
     () =>
       buildGeometry(
         model,
@@ -314,19 +329,27 @@ export function ScoreView({
       ),
     [model, labelRows],
   );
+  // Pages are null for a scrolling score.
+  const layout = useMemo<{ geometry: BarGeometry; pages: ScorePage[] | null }>(() => {
+    if (!labelRows) return { geometry: baseGeometry, pages: null };
+    if (viewportWidth === 0) return { geometry: baseGeometry, pages: [] };
+    const pageWidth = (viewportWidth - signaturePx) / SCALE - BARLINE_WIDTH;
+    return fitPages(baseGeometry, model.bars, labelRows, pageWidth, keyChangeWidths);
+  }, [model, baseGeometry, labelRows, viewportWidth, signaturePx, keyChangeWidths]);
+  const geometry = layout.geometry;
+  const pageBars = useMemo(() => layout.pages?.map((p) => p.firstBar), [layout]);
   const lyricLayout = useMemo(() => {
     const byStaff = new Map<number, Map<number, PlacedLyric[]>>();
-    let overhang = 0;
-    if (lyricWidths.length !== shownSyllables.length) return { byStaff, overhang };
+    if (lyricWidths.length !== shownSyllables.length) return { byStaff };
     for (const [si, indexes] of staffLyrics) {
-      const widths = indexes.map((i) => lyricWidths[i]!);
       const placed = placeLyrics(
         model,
         geometry,
         si,
         indexes.map((i) => shownSyllables[i]!),
-        widths,
+        indexes.map((i) => lyricWidths[i]!),
         LYRIC_GAP_PX / SCALE,
+        pageBars,
       );
       const byBar = new Map<number, PlacedLyric[]>();
       for (const lyric of placed) {
@@ -335,19 +358,19 @@ export function ScoreView({
         else byBar.set(lyric.bar, [lyric]);
       }
       byStaff.set(si, byBar);
-      overhang = Math.max(overhang, labelOverhang(placed, widths, geometry));
     }
-    return { byStaff, overhang };
-  }, [model, geometry, staffLyrics, shownSyllables, lyricWidths]);
+    return { byStaff };
+  }, [model, geometry, pageBars, staffLyrics, shownSyllables, lyricWidths]);
   const chordLayout = useMemo(() => {
     const byBar = new Map<number, { x: number; label: string }[]>();
-    if (chordWidths.length !== chordLabels.length) return { byBar, overhang: 0 };
+    if (chordWidths.length !== chordLabels.length) return { byBar };
     const placed = placeChords(
       model,
       geometry,
       shownChords.map((c) => c.tick),
       chordWidths,
       CHORD_GAP_PX / SCALE,
+      pageBars,
     );
     placed.forEach((chord, i) => {
       const entry = { x: chord.x, label: chordLabels[i]! };
@@ -355,20 +378,12 @@ export function ScoreView({
       if (list) list.push(entry);
       else byBar.set(chord.bar, [entry]);
     });
-    return { byBar, overhang: chordOverhang(placed, chordWidths, geometry) };
-  }, [model, geometry, shownChords, chordLabels, chordWidths]);
+    return { byBar };
+  }, [model, geometry, pageBars, shownChords, chordLabels, chordWidths]);
   const hostRef = useRef<HTMLDivElement>(null);
-  const viewportRef = useRef<HTMLDivElement>(null);
   const playheadRef = useRef<HTMLDivElement>(null);
   const pageEndRef = useRef<HTMLDivElement>(null);
   const signatureRef = useRef<HTMLDivElement>(null);
-  // Where a page starts, in CSS pixels: right of the clef and key signature column, whose cells
-  // sit HOST_PAD inside it.
-  const signaturePx = useMemo(() => HOST_PAD + measureSignature(model) * SCALE, [model]);
-  const keyChangeWidths = useMemo(
-    () => model.bars.map((_, bi) => measureKeyChange(model, bi)),
-    [model],
-  );
   const [labelKey, setLabelKey] = useState('');
 
   useEffect(() => {
@@ -388,8 +403,7 @@ export function ScoreView({
     let viewX: number | null = null;
     let shownX = minX;
     let lastPosition = scheduler.getPosition();
-    let pages: ScorePage[] = [];
-    let pagesWidth = -1;
+    const pages = layout.pages ?? [];
     let signatureKey: number | null = null;
     const drawSignatures = (keySharps: number) => {
       if (!signature) return;
@@ -735,14 +749,6 @@ export function ScoreView({
       let shownTailBar = -1;
       let shownLeadBar = -1;
       if (paged) {
-        if (viewport.clientWidth !== pagesWidth) {
-          pagesWidth = viewport.clientWidth;
-          // A syllable or chord at the end of a page can end past the page's last barline.
-          const overhang = Math.max(lyricLayout.overhang, chordLayout.overhang);
-          const pageWidth = (pagesWidth - signaturePx) / SCALE - overhang;
-          pages = buildScorePages(geometry, pageWidth);
-          viewPage = null;
-        }
         const playIndex = pageIndexAt(pages, geometry, model.bars, tick);
         const index = viewPage ?? playIndex;
         const following = index === playIndex;
@@ -876,6 +882,7 @@ export function ScoreView({
   }, [
     model,
     geometry,
+    layout,
     placements,
     rows,
     lyricLayout,
