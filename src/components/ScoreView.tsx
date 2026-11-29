@@ -34,6 +34,7 @@ import {
 } from '../lib/score/pages.ts';
 import type { ScorePage } from '../lib/score/pages.ts';
 import { buildStaffRows, rowRange } from '../lib/score/rows.ts';
+import { useMediaQuery } from '../hooks/useMediaQuery.ts';
 import {
   momentumOffset,
   momentumSpeed,
@@ -82,6 +83,11 @@ const GLIDE_MS = 250;
 // In client pixels per millisecond.
 const COAST_START_SPEED = 0.1;
 const COAST_STOP_SPEED = 0.02;
+// Short screens, such as phones in landscape, show the whole score view smaller. Inside the zoom,
+// styles and clientWidth are in the view's own pixels; events and getBoundingClientRect are in
+// screen pixels, which are SHORT_SCREEN_ZOOM times as large.
+const SHORT_SCREEN_QUERY = '(max-height: 500px)';
+const SHORT_SCREEN_ZOOM = 0.75;
 
 type DragSource = 'mouse' | 'pen' | 'touch';
 
@@ -172,6 +178,7 @@ export function ScoreView({
   chords,
   chordDegrees,
 }: ScoreViewProps) {
+  const zoom = useMediaQuery(SHORT_SCREEN_QUERY) ? SHORT_SCREEN_ZOOM : 1;
   useLayoutEffect(() => {
     window.scrollTo(0, savedScrollY.get(sequence) ?? 0);
     return () => {
@@ -323,12 +330,12 @@ export function ScoreView({
     const viewport = viewportRef.current;
     if (!paged || !viewport) return;
     // clientWidth rounds, which may lay a page out past the edge.
-    const measure = () => setViewportWidth(viewport.getBoundingClientRect().width);
+    const measure = () => setViewportWidth(viewport.getBoundingClientRect().width / zoom);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(viewport);
     return () => observer.disconnect();
-  }, [paged, model]);
+  }, [paged, model, zoom]);
   const baseGeometry = useMemo(
     () =>
       buildGeometry(
@@ -491,7 +498,11 @@ export function ScoreView({
         const direction = wheelTurn(e.deltaX, e.deltaY, e.shiftKey);
         if (direction === 0) return;
         e.preventDefault();
-        const delta = wheelPixels(e, e.deltaX !== 0 ? e.deltaX : e.deltaY, viewport.clientWidth);
+        const delta = wheelPixels(
+          e,
+          e.deltaX !== 0 ? e.deltaX : e.deltaY,
+          viewport.getBoundingClientRect().width,
+        );
         // Shift and line or page deltas come from a mouse wheel, which turns in notches.
         const stepped = e.shiftKey || e.deltaMode !== WheelEvent.DOM_DELTA_PIXEL;
         const step = wheelPager(delta, stepped, e.timeStamp);
@@ -501,7 +512,8 @@ export function ScoreView({
       const horizontal = e.deltaX !== 0 ? e.deltaX : e.shiftKey ? e.deltaY : 0;
       if (horizontal === 0) return;
       e.preventDefault();
-      scrollTo((viewX ?? shownX) + wheelPixels(e, horizontal, viewport.clientWidth) / SCALE);
+      const pixels = wheelPixels(e, horizontal, viewport.getBoundingClientRect().width);
+      scrollTo((viewX ?? shownX) + pixels / (SCALE * zoom));
       // Cancelling the wheel also stops the page's vertical scroll.
       if (e.deltaX !== 0 && e.deltaY !== 0) {
         window.scrollBy(0, wheelPixels(e, e.deltaY, window.innerHeight));
@@ -549,7 +561,7 @@ export function ScoreView({
         drag.lastClientY = clientY;
       }
       if (isPlaying() || paged) return;
-      scrollTo(drag.startX - dx / SCALE);
+      scrollTo(drag.startX - dx / (SCALE * zoom));
     };
 
     const startCoast = (samples: readonly MotionSample[], source: DragSource) => {
@@ -573,7 +585,7 @@ export function ScoreView({
         return;
       }
       if (!clickable || isPlaying()) return;
-      const offset = clientX - viewport.getBoundingClientRect().left;
+      const offset = (clientX - viewport.getBoundingClientRect().left) / zoom;
       let x: number;
       if (paged) {
         const page = pages[viewPage ?? playheadPage()];
@@ -723,7 +735,7 @@ export function ScoreView({
         const t = frameStart - coast.startMs;
         // A coast that reaches an edge stops there, so the next press can click.
         if (coast.vx) {
-          const x = coast.fromX - momentumOffset(coast.vx, t) / SCALE;
+          const x = coast.fromX - momentumOffset(coast.vx, t) / (SCALE * zoom);
           viewX = clampX(x);
           if (viewX !== x) coast.vx = 0;
         }
@@ -819,11 +831,11 @@ export function ScoreView({
       }
       setLabelKey(placements.map((p) => labelIndexAt(p.staff.labels, labelTick)).join(','));
 
-      const top = viewport.getBoundingClientRect().top + pad.top * SCALE;
+      const top = viewport.getBoundingClientRect().top + pad.top * SCALE * zoom;
       const [firstRow, lastRow] = rowRange(
         rows,
-        -top / SCALE,
-        (window.innerHeight - top) / SCALE,
+        -top / (SCALE * zoom),
+        (window.innerHeight - top) / (SCALE * zoom),
         1,
       );
 
@@ -902,6 +914,7 @@ export function ScoreView({
     paged,
     signaturePx,
     keyChangeWidths,
+    zoom,
   ]);
 
   if (model.staves.length === 0) {
@@ -915,7 +928,7 @@ export function ScoreView({
   const labelIndexes = labelKey ? labelKey.split(',').map(Number) : [];
   const height = (pad.top + TOP + rows.height + BOTTOM_ROOM + pad.bottom) * SCALE;
   return (
-    <div className="card score-view">
+    <div className="card score-view" style={zoom === 1 ? undefined : { zoom }}>
       <div className="score-view-frame" style={{ height }}>
         <div className="score-view-labels" style={{ width: LABEL_WIDTH }}>
           {placements.map((p, i) => {
@@ -948,7 +961,10 @@ export function ScoreView({
             ref={hostRef}
             // A label in the last bar can run any distance past the end of the score, so the host
             // reaches as far beyond it as the viewport can show.
-            style={{ width: `calc(${geometry.total * SCALE + HOST_PAD}px + 100vw)`, height }}
+            style={{
+              width: `calc(${geometry.total * SCALE + HOST_PAD}px + ${100 / zoom}vw)`,
+              height,
+            }}
           />
           {paged && <div className="score-view-page-end" ref={pageEndRef} />}
           <div
