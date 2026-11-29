@@ -682,8 +682,8 @@ const VIEW_TABS: ReadonlyArray<{
   { id: 'details', label: '詳細' },
 ];
 
-// A full score cannot be read on a phone-sized screen in either orientation.
-const SCORE_MEDIA_QUERY = '(min-width: 600px) and (min-height: 500px)';
+// A full score needs more width than a phone held upright.
+const SCORE_MEDIA_QUERY = '(min-width: 600px)';
 
 const VIEW_PANEL_ID = 'view-panel';
 
