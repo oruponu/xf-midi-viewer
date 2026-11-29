@@ -12,8 +12,15 @@ export interface ScorePage {
   lastBar: number;
 }
 
-// Pages tile the strip. A bar wider than the page is cut into pages of its own.
-export function buildScorePages(g: BarGeometry, pageWidth: number): ScorePage[] {
+// Pages tile the strip. A bar wider than the page is cut into pages of its own. reach gives the
+// right end of a page of bars first to last, labels that hang past its last barline included. A
+// longer page may reach less far, as its last bar may have less hanging past it, so every page
+// whose bars fit is tried.
+export function buildScorePages(
+  g: BarGeometry,
+  pageWidth: number,
+  reach: (first: number, last: number) => number = (_, last) => g.x[last]! + g.width[last]!,
+): ScorePage[] {
   const width = Math.max(pageWidth, MIN_PAGE_WIDTH);
   const pages: ScorePage[] = [];
   let bi = 0;
@@ -28,12 +35,10 @@ export function buildScorePages(g: BarGeometry, pageWidth: number): ScorePage[] 
       continue;
     }
     let last = bi;
-    let end = barEnd;
-    while (last + 1 < g.width.length && end + g.width[last + 1]! - start <= width) {
-      last += 1;
-      end += g.width[last]!;
+    for (let l = bi; l < g.width.length && g.x[l]! + g.width[l]! - start <= width; l++) {
+      if (reach(bi, l) - start <= width) last = l;
     }
-    pages.push({ start, end, firstBar: bi, lastBar: last });
+    pages.push({ start, end: g.x[last]! + g.width[last]!, firstBar: bi, lastBar: last });
     bi = last + 1;
   }
   return pages;

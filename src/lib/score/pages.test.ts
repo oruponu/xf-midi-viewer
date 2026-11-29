@@ -13,6 +13,7 @@ import {
   turnPage,
   wheelTurn,
 } from './pages.ts';
+import type { ScorePage } from './pages.ts';
 
 const BAR = 1920;
 
@@ -64,6 +65,32 @@ describe('buildScorePages', () => {
       { start: 3500, end: 4500, firstBar: 5, lastBar: 5 },
       { start: 4500, end: 5000, firstBar: 5, lastBar: 5 },
       { start: 5000, end: 5200, firstBar: 6, lastBar: 6 },
+    ]);
+  });
+
+  const overhangAt = (geo: BarGeometry, bar: number, by: number) => (_: number, l: number) =>
+    geo.x[l]! + geo.width[l]! + (l === bar ? by : 0);
+  const spans = (ps: ScorePage[]) => ps.map((p) => [p.firstBar, p.lastBar]);
+
+  test('takes off only the overhang of the last bar of each page', () => {
+    const geo = geometryOf([400, 400, 400, 400]);
+    expect(spans(buildScorePages(geo, 1000, overhangAt(geo, 1, 300)))).toEqual([
+      [0, 0],
+      [1, 2],
+      [3, 3],
+    ]);
+  });
+
+  test('takes the next bar in when it ends the page within the width', () => {
+    const geo = geometryOf([300, 500, 150]);
+    expect(spans(buildScorePages(geo, 1000, overhangAt(geo, 1, 300)))).toEqual([[0, 2]]);
+  });
+
+  test('puts a bar alone when its labels do not fit', () => {
+    const geo = geometryOf([600, 600]);
+    expect(spans(buildScorePages(geo, 1000, overhangAt(geo, 0, 500)))).toEqual([
+      [0, 0],
+      [1, 1],
     ]);
   });
 
