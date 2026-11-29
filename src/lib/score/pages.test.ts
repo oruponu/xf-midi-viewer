@@ -42,9 +42,8 @@ function geometryOf(widths: number[]): BarGeometry {
     width: widths,
     prefix: widths.map(() => 0),
     noteStart: x.map((v) => v + LEFT_PAD),
-    pxPerTick: widths.map(() => 0),
-    tailStart: widths.map(() => 0),
-    tailPxPerTick: widths.map((w) => w / BAR),
+    breakTicks: widths.map(() => [0, BAR]),
+    breakOffsets: widths.map((w) => [0, w]),
     total: cursor,
   };
 }

@@ -25,9 +25,10 @@ export interface BarGeometry {
   width: number[];
   prefix: number[];
   noteStart: number[];
-  pxPerTick: number[];
-  tailStart: number[];
-  tailPxPerTick: number[];
+  // Per bar, the ticks into the bar where the slope changes, from 0 to the bar's length, and the
+  // x of each past noteStart. The last x reaches the next bar's noteStart.
+  breakTicks: number[][];
+  breakOffsets: number[][];
   total: number;
 }
 
@@ -136,9 +137,8 @@ export function buildGeometry(
     width: [],
     prefix,
     noteStart: [],
-    pxPerTick: [],
-    tailStart: [],
-    tailPxPerTick: [],
+    breakTicks: [],
+    breakOffsets: [],
     total: 0,
   };
   let cursor = 0;
@@ -170,9 +170,11 @@ export function buildGeometry(
     );
     g.x.push(cursor);
     g.noteStart.push(cursor + prefix[bi]! + LEFT_PAD);
-    g.pxPerTick.push(pxPerTick);
-    g.tailStart.push(tailStart);
-    g.tailPxPerTick.push(pxPerTick + (nextPrefix + tailRoom) / (bar.ticks - tailStart));
+    const tailX = tailStart * pxPerTick;
+    const tailPxPerTick = pxPerTick + (nextPrefix + tailRoom) / (bar.ticks - tailStart);
+    const endX = tailX + (bar.ticks - tailStart) * tailPxPerTick;
+    g.breakTicks.push(tailStart > 0 ? [0, tailStart, bar.ticks] : [0, bar.ticks]);
+    g.breakOffsets.push(tailStart > 0 ? [0, tailX, endX] : [0, endX]);
     g.width.push(prefix[bi]! + bar.ticks * pxPerTick + tailRoom + endRoom);
     cursor += g.width.at(-1)!;
   });
@@ -180,11 +182,16 @@ export function buildGeometry(
   return g;
 }
 
+// Linear between breaks, and exact at them.
+function interpolate(from: readonly number[], to: readonly number[], v: number): number {
+  const k = lastAtOrBefore(from, v, from.length - 2);
+  if (v === from[k]) return to[k]!;
+  if (v >= from[k + 1]!) return to[k + 1]!;
+  return to[k]! + ((v - from[k]!) * (to[k + 1]! - to[k]!)) / (from[k + 1]! - from[k]!);
+}
+
 export function offsetInBar(g: BarGeometry, bi: number, intoTicks: number): number {
-  const tail = g.tailStart[bi]!;
-  const rate = g.pxPerTick[bi]!;
-  if (intoTicks <= tail) return intoTicks * rate;
-  return tail * rate + (intoTicks - tail) * g.tailPxPerTick[bi]!;
+  return interpolate(g.breakTicks[bi]!, g.breakOffsets[bi]!, intoTicks);
 }
 
 export function barAtTick(bars: readonly ScoreBar[], tick: number): number {
@@ -206,9 +213,9 @@ export function tickToX(g: BarGeometry, bars: readonly ScoreBar[], tick: number)
   return g.noteStart[lo]! + offsetInBar(g, lo, into);
 }
 
-function lastAtOrBefore(starts: readonly number[], x: number): number {
+function lastAtOrBefore(starts: readonly number[], x: number, last = starts.length - 1): number {
   let lo = 0;
-  let hi = starts.length - 1;
+  let hi = last;
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1;
     if (starts[mid]! <= x) lo = mid;
@@ -239,10 +246,7 @@ export function xToTick(g: BarGeometry, bars: readonly ScoreBar[], x: number): n
   const bi = lastAtOrBefore(g.noteStart, x);
   const bar = bars[bi]!;
   const into = Math.max(0, x - g.noteStart[bi]!);
-  const rate = g.pxPerTick[bi]!;
-  const tailX = g.tailStart[bi]! * rate;
-  const ticks =
-    into <= tailX ? into / rate : g.tailStart[bi]! + (into - tailX) / g.tailPxPerTick[bi]!;
+  const ticks = interpolate(g.breakOffsets[bi]!, g.breakTicks[bi]!, into);
   return bar.startTick + Math.min(bar.ticks, ticks);
 }
 
