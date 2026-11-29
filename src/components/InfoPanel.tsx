@@ -92,7 +92,7 @@ function ActiveView({
   autoScrollLeadSheet = true,
   autoScrollLyrics = true,
   showPitchBar = true,
-  scorePaged = false,
+  scorePaged = true,
   chordDegrees = false,
   keyShifts,
   playbackRate = 1,
