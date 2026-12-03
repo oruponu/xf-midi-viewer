@@ -1,5 +1,5 @@
 import { ALL_NOTES_OFF_CONTROLLERS } from '../midi/messages.ts';
-import { isResetSysex } from '../player/chase.ts';
+import { isResetSysex } from '../midi/sysex.ts';
 import { transposeMidiData } from './playback.ts';
 import type { PlaybackMidiMessage } from './playback.ts';
 import type { SmfTiming } from './timing.ts';

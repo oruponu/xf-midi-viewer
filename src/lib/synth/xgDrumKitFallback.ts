@@ -1,5 +1,5 @@
 import { DRUM_CHANNEL, DRUM_KIT_BANK_MSB } from '../midi/messages.ts';
-import { isResetSysex, isXgSystemReset } from '../player/chase.ts';
+import { isResetSysex, isXgSystemReset } from '../midi/sysex.ts';
 import { isXgDrumKit } from '../xg/voiceNames.ts';
 import type { SynthLike } from './builtinOutput.ts';
 

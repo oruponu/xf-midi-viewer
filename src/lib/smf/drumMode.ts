@@ -4,7 +4,7 @@ import {
   DRUM_KIT_BANK_MSB,
   isLiveNoteOn,
 } from '../midi/messages.ts';
-import { isResetSysex } from '../player/chase.ts';
+import { isResetSysex } from '../midi/sysex.ts';
 import type { PlaybackMidiMessage } from './playback.ts';
 
 export interface XgPartModeChange {
