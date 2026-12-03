@@ -1,3 +1,8 @@
+export const GM_SYSTEM_ON: readonly number[] = [0xf0, 0x7e, 0x7f, 0x09, 0x01, 0xf7];
+export const XG_SYSTEM_ON: readonly number[] = [
+  0xf0, 0x43, 0x10, 0x4c, 0x00, 0x00, 0x7e, 0x00, 0xf7,
+];
+
 export function isResetSysex(data: readonly number[]): boolean {
   return (
     isGmSystemMessage(data) || isXgSystemReset(data) || isGsReset(data) || isGsSystemModeSet(data)

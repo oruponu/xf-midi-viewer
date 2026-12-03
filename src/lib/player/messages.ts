@@ -1,3 +1,5 @@
+import { GM_SYSTEM_ON, XG_SYSTEM_ON } from '../midi/sysex.ts';
+
 export type MidiOutputLike = Pick<MIDIOutput, 'send'> & {
   clear?: () => void;
   latencyMs?: () => number;
@@ -37,11 +39,6 @@ export function sendMidiPanic(
     trySendMidiMessage(output, [0xb0 | channel, 123, 0], timestamp, onFailure);
   }
 }
-
-export const GM_SYSTEM_ON: readonly number[] = [0xf0, 0x7e, 0x7f, 0x09, 0x01, 0xf7];
-export const XG_SYSTEM_ON: readonly number[] = [
-  0xf0, 0x43, 0x10, 0x4c, 0x00, 0x00, 0x7e, 0x00, 0xf7,
-];
 
 export function sendMidiReset(
   output: MidiOutputLike,
