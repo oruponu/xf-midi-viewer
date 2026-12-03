@@ -19,4 +19,36 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  {
+    files: ['src/lib/midi/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['../**', './../**'],
+              message: 'lib/midi is the lowest layer and must not import other modules.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['src/lib/smf/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/player/**', '**/synth/**'],
+              message: 'lib/smf must not depend on lib/player or lib/synth.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 ])
