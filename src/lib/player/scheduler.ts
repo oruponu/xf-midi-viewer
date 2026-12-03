@@ -1,10 +1,11 @@
+import { isLiveNoteOn } from '../midi/messages.ts';
 import { transposeMessages } from '../smf/fixedKey.ts';
 import type { KeyShiftChange } from '../smf/fixedKey.ts';
 import { transposeMidiData } from '../smf/playback.ts';
 import type { PlaybackMidiMessage, PlaybackSequence } from '../smf/playback.ts';
 import { isChannelAudible, silencedChannels } from './channelMask.ts';
 import { collectChaseMessages } from './chase.ts';
-import { isLiveNoteOn, sendMidiPanic, sendMidiReset, trySendMidiMessage } from './messages.ts';
+import { sendMidiPanic, sendMidiReset, trySendMidiMessage } from './messages.ts';
 import type { MidiOutputLike, MidiSendFailure } from './messages.ts';
 import { positionAt, pruneTimeline, timeAtPosition, withRateChange } from './timeline.ts';
 import type { TimelineSegment } from './timeline.ts';

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { isNoteMessage } from '../player/messages.ts';
+import { isNoteMessage } from '../midi/messages.ts';
 import { DrumModeTracker, markDrumNotes, xgPartModeChange } from './drumMode.ts';
 import type { PlaybackMidiMessage } from './playback.ts';
 

@@ -1,5 +1,5 @@
+import { isLiveNoteOn } from '../midi/messages.ts';
 import { isResetSysex } from '../player/chase.ts';
-import { isLiveNoteOn } from '../player/messages.ts';
 import { isXgDrumKit, isXgSfxKit } from '../xg/voiceNames.ts';
 import {
   DRUM_KIT_BANK_MSB,

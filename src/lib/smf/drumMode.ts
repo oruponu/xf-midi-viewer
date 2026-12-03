@@ -1,5 +1,5 @@
+import { ALL_NOTES_OFF_CONTROLLERS, isLiveNoteOn } from '../midi/messages.ts';
 import { isResetSysex } from '../player/chase.ts';
-import { ALL_NOTES_OFF_CONTROLLERS, isLiveNoteOn } from '../player/messages.ts';
 import type { PlaybackMidiMessage } from './playback.ts';
 
 export interface XgPartModeChange {
