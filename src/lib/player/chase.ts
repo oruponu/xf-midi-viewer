@@ -1,3 +1,4 @@
+import { DRUM_CHANNEL, DRUM_KIT_BANK_MSB } from '../midi/messages.ts';
 import type { PlaybackMidiMessage } from '../smf/playback.ts';
 
 interface Slot {
@@ -54,8 +55,6 @@ interface Group {
 
 const CHANNEL_COUNT = 16;
 const CONTROLLER_COUNT = 128;
-const DRUM_CHANNEL = 9;
-const DRUM_KIT_BANK_MSB = 127;
 
 const BANK_SELECT_MSB = 0;
 const DATA_ENTRY_MSB = 6;

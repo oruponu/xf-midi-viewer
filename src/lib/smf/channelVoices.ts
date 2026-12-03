@@ -1,12 +1,7 @@
-import { isLiveNoteOn } from '../midi/messages.ts';
+import { DRUM_KIT_BANK_MSB, isLiveNoteOn } from '../midi/messages.ts';
 import { isResetSysex } from '../player/chase.ts';
 import { isXgDrumKit, isXgSfxKit } from '../xg/voiceNames.ts';
-import {
-  DRUM_KIT_BANK_MSB,
-  DrumModeTracker,
-  SFX_KIT_BANK_MSB,
-  xgPartModeChange,
-} from './drumMode.ts';
+import { DrumModeTracker, SFX_KIT_BANK_MSB, xgPartModeChange } from './drumMode.ts';
 import type { PlaybackMidiMessage } from './playback.ts';
 
 export interface ChannelVoice {

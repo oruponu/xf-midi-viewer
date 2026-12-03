@@ -1,3 +1,6 @@
+export const DRUM_CHANNEL = 9;
+export const DRUM_KIT_BANK_MSB = 127;
+
 export function isLiveNoteOn(data: number[]): boolean {
   return (data[0]! & 0xf0) === 0x90 && (data[2] ?? 0) > 0;
 }
