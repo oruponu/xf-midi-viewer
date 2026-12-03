@@ -1,4 +1,4 @@
-import { GM_SYSTEM_ON, XG_SYSTEM_ON } from '../player/messages.ts';
+import { GM_SYSTEM_ON, XG_SYSTEM_ON } from '../midi/sysex.ts';
 import type { MidiOutputLike } from '../player/messages.ts';
 import type { HiddenLatencyLike } from './hiddenLatency.ts';
 

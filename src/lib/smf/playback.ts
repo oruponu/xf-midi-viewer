@@ -1,4 +1,4 @@
-import { isValidMidiMessage, splitMidiMessages } from '../player/messages.ts';
+import { isValidMidiMessage, splitMidiMessages } from '../midi/messages.ts';
 import { markDrumNotes } from './drumMode.ts';
 import type { SmfFile, SmfTrack, TrackEvent } from './types.ts';
 

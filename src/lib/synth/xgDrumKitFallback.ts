@@ -1,10 +1,9 @@
-import { isResetSysex, isXgSystemReset } from '../player/chase.ts';
-import { DRUM_KIT_BANK_MSB } from '../smf/drumMode.ts';
+import { DRUM_CHANNEL, DRUM_KIT_BANK_MSB } from '../midi/messages.ts';
+import { isResetSysex, isXgSystemReset } from '../midi/sysex.ts';
 import { isXgDrumKit } from '../xg/voiceNames.ts';
 import type { SynthLike } from './builtinOutput.ts';
 
 const CHANNEL_COUNT = 16;
-const DRUM_CHANNEL = 9;
 const BANK_SELECT_MSB = 0;
 const STANDARD_KIT = 0;
 

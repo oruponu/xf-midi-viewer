@@ -1,3 +1,5 @@
+import { DRUM_CHANNEL, DRUM_KIT_BANK_MSB } from '../midi/messages.ts';
+import { isResetSysex, isXgSystemReset } from '../midi/sysex.ts';
 import type { PlaybackMidiMessage } from '../smf/playback.ts';
 
 interface Slot {
@@ -54,8 +56,6 @@ interface Group {
 
 const CHANNEL_COUNT = 16;
 const CONTROLLER_COUNT = 128;
-const DRUM_CHANNEL = 9;
-const DRUM_KIT_BANK_MSB = 127;
 
 const BANK_SELECT_MSB = 0;
 const DATA_ENTRY_MSB = 6;
@@ -135,58 +135,6 @@ export function emitChaseMessages(state: ChaseState): PlaybackMidiMessage[] {
     ...groups.flatMap((group) => group.messages),
     ...collectRegisterRestore(state),
   ];
-}
-
-export function isResetSysex(data: readonly number[]): boolean {
-  return (
-    isGmSystemMessage(data) || isXgSystemReset(data) || isGsReset(data) || isGsSystemModeSet(data)
-  );
-}
-
-function isGmSystemMessage(data: readonly number[]): boolean {
-  return (
-    data.length === 6 && data[1] === 0x7e && data[3] === 0x09 && data[4]! < 0x10 && data[5] === 0xf7
-  );
-}
-
-export function isXgSystemReset(data: readonly number[]): boolean {
-  return (
-    data.length === 9 &&
-    data[1] === 0x43 &&
-    (data[2]! & 0xf0) === 0x10 &&
-    data[3] === 0x4c &&
-    data[4] === 0x00 &&
-    data[5] === 0x00 &&
-    (data[6] === 0x7e || data[6] === 0x7f) &&
-    data[7] === 0x00 &&
-    data[8] === 0xf7
-  );
-}
-
-function isGsReset(data: readonly number[]): boolean {
-  return (
-    data.length === 11 &&
-    data[1] === 0x41 &&
-    data[3] === 0x42 &&
-    data[4] === 0x12 &&
-    data[5] === 0x40 &&
-    data[6] === 0x00 &&
-    data[7] === 0x7f &&
-    data[8] === 0x00 &&
-    data[10] === 0xf7
-  );
-}
-
-function isGsSystemModeSet(data: readonly number[]): boolean {
-  return (
-    data.length >= 8 &&
-    data[1] === 0x41 &&
-    data[3] === 0x42 &&
-    data[4] === 0x12 &&
-    data[5] === 0x00 &&
-    data[6] === 0x00 &&
-    data[7] === 0x7f
-  );
 }
 
 function createChaseState(): ChaseState {

@@ -1,5 +1,10 @@
-import { isResetSysex } from '../player/chase.ts';
-import { ALL_NOTES_OFF_CONTROLLERS, isLiveNoteOn } from '../player/messages.ts';
+import {
+  ALL_NOTES_OFF_CONTROLLERS,
+  DRUM_CHANNEL,
+  DRUM_KIT_BANK_MSB,
+  isLiveNoteOn,
+} from '../midi/messages.ts';
+import { isResetSysex } from '../midi/sysex.ts';
 import type { PlaybackMidiMessage } from './playback.ts';
 
 export interface XgPartModeChange {
@@ -15,10 +20,8 @@ interface ChannelDrumMode {
 }
 
 export const SFX_KIT_BANK_MSB = 126;
-export const DRUM_KIT_BANK_MSB = 127;
 const DRUM_BANK_MSBS: ReadonlySet<number> = new Set([SFX_KIT_BANK_MSB, DRUM_KIT_BANK_MSB]);
 const CHANNEL_COUNT = 16;
-const DRUM_CHANNEL = 9;
 const BANK_SELECT_MSB = 0;
 
 export class DrumModeTracker {
