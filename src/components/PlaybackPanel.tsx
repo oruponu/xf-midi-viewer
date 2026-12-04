@@ -10,7 +10,7 @@ import {
   PLAYBACK_RATE_MIN,
   PLAYBACK_RATE_STEP,
 } from '../lib/player/scheduler.ts';
-import type { MidiScheduler } from '../lib/player/scheduler.ts';
+import type { PlaybackScheduler } from '../lib/player/scheduler.ts';
 import { keyShiftAt } from '../lib/smf/fixedKey.ts';
 import type { KeyShiftChange } from '../lib/smf/fixedKey.ts';
 import { secondsToTick } from '../lib/smf/playback.ts';
@@ -31,7 +31,7 @@ const SEEK_KEY_DIRECTIONS: Readonly<Record<string, number>> = {
 interface PlaybackPanelProps {
   sequence: PlaybackSequence;
   timing: SmfTiming;
-  scheduler: MidiScheduler;
+  scheduler: PlaybackScheduler;
   isPlaying: boolean;
   playbackRate: number;
   keyShift: number;
@@ -39,6 +39,8 @@ interface PlaybackPanelProps {
   isKeyFixed: boolean;
   outputReady: boolean;
   onPlay: () => void;
+  onPause: () => void;
+  onStop: () => void;
   partCount: number;
   isPartPanelOpen: boolean;
   partPanelId: string;
@@ -56,6 +58,8 @@ export function PlaybackPanel({
   isKeyFixed,
   outputReady,
   onPlay,
+  onPause,
+  onStop,
   partCount,
   isPartPanelOpen,
   partPanelId,
@@ -74,7 +78,7 @@ export function PlaybackPanel({
           aria-label={isPlaying ? '一時停止' : '再生'}
           title={isPlaying ? '一時停止' : '再生'}
           onClick={() => {
-            if (isPlaying) scheduler.pause();
+            if (isPlaying) onPause();
             else onPlay();
           }}
         >
@@ -86,7 +90,7 @@ export function PlaybackPanel({
           disabled={!canPlay}
           aria-label="停止"
           title="停止"
-          onClick={() => scheduler.stop()}
+          onClick={onStop}
         >
           <StopIcon />
         </button>
@@ -113,7 +117,7 @@ export function PlaybackPanel({
 interface PlaybackReadoutProps {
   sequence: PlaybackSequence;
   timing: SmfTiming;
-  scheduler: MidiScheduler;
+  scheduler: PlaybackScheduler;
   playbackRate: number;
   keyShift: number;
   keyShifts: readonly KeyShiftChange[];
@@ -399,7 +403,7 @@ function PartPanelButton({
   controls,
   onClick,
 }: {
-  scheduler: MidiScheduler;
+  scheduler: PlaybackScheduler;
   disabled: boolean;
   expanded: boolean;
   controls: string;
@@ -429,7 +433,7 @@ function PartPanelButton({
 }
 
 function useChangePulse(
-  scheduler: MidiScheduler,
+  scheduler: PlaybackScheduler,
   identityAt: (seconds: number) => string | null,
   isDraggingRef: RefObject<boolean>,
 ): number {

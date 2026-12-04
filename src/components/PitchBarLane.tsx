@@ -1,6 +1,6 @@
 import { memo, useLayoutEffect, useMemo, useRef } from 'react';
 import type { ReactNode } from 'react';
-import type { MidiScheduler } from '../lib/player/scheduler.ts';
+import type { PlaybackScheduler } from '../lib/player/scheduler.ts';
 import type { PlaybackSequence } from '../lib/smf/playback.ts';
 import { secondsToTick } from '../lib/smf/playback.ts';
 import type { PitchLane } from '../lib/xf/pitchBars.ts';
@@ -12,7 +12,7 @@ export const PitchBarLane = memo(function PitchBarLane({
 }: {
   lane: PitchLane;
   sequence: PlaybackSequence;
-  scheduler: MidiScheduler;
+  scheduler: PlaybackScheduler;
 }) {
   const laneRef = useRef<HTMLDivElement | null>(null);
   const notes = useMemo(() => renderNotes(lane), [lane]);

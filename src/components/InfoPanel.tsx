@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { usePlaybackPosition } from '../hooks/usePlaybackPosition.ts';
 import { centeredScrollTop, PANEL_INSET_CHANGE_EVENT } from '../lib/layout/panelCover.ts';
-import type { MidiScheduler } from '../lib/player/scheduler.ts';
+import type { PlaybackScheduler } from '../lib/player/scheduler.ts';
 import type { KeyShiftChange } from '../lib/smf/fixedKey.ts';
 import { formatTempo, formatTimeSignature } from '../lib/smf/metaEvents.ts';
 import type { SmfMetaEvents } from '../lib/smf/metaEvents.ts';
@@ -52,7 +52,7 @@ type InfoPanelProps = {
   file: FileSummary | null;
   song: Song;
   activeTab: InfoPanelTab;
-  scheduler: MidiScheduler;
+  scheduler: PlaybackScheduler;
   autoScrollLeadSheet?: boolean;
   autoScrollLyrics?: boolean;
   showPitchBar?: boolean;
@@ -417,7 +417,7 @@ function KaraokeSection({
 }: {
   parsed: ParsedKaraoke;
   rehearsals: RehearsalMessage[];
-  scheduler: MidiScheduler;
+  scheduler: PlaybackScheduler;
   sequence: PlaybackSequence;
   autoScroll: boolean;
 }) {

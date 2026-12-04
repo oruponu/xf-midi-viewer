@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { Library } from '../hooks/useLibrary.ts';
-import type { MidiPlayer } from '../hooks/useMidiPlayer.ts';
+import type { BuiltinSynth, MidiPlayer } from '../hooks/useMidiPlayer.ts';
 import type { Settings } from '../hooks/useSettings.ts';
 import { BUILTIN_OUTPUT_ID } from '../lib/player/outputSelection.ts';
 import { BUNDLED_SOUND_BANK } from '../lib/synth/soundBank.ts';
 import { tabIndexForKey } from '../lib/tabNavigation.ts';
-import type { BuiltinSynth } from '../hooks/useBuiltinSynth.ts';
 import { CloseIcon } from './CloseIcon.tsx';
 import { LibraryFolderButton } from './LibraryFolderButton.tsx';
 
