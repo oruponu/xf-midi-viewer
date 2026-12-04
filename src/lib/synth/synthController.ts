@@ -154,7 +154,7 @@ export function createBuiltinSynthController(deps: BuiltinSynthDeps): BuiltinSyn
   };
 
   const applyInitialResult = async (loaded: LoadedEngine, loadGeneration: number) => {
-    const isLive = () => loadGeneration === generation;
+    const isLive = () => loadGeneration === generation && state.engine === loaded.engine;
     let outcome: SoundBankLoadResult;
     try {
       outcome = await loaded.result;

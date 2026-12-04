@@ -901,3 +901,61 @@ describe('BuiltinSynthController sound bank operations', () => {
     expect(h.store.calls).not.toContain('save');
   });
 });
+
+describe('BuiltinSynthController stale initial results', () => {
+  test('does not report the initial load of a crashed engine', async () => {
+    const h = setup();
+    const engine = await start(h);
+    engine.crash('boom');
+    await flush();
+    const state = h.controller.getState();
+    expect(state.error).toBeNull();
+    expect(builtinSynthStatus(state)).toBe('loading');
+    expect(state.processorFailure).not.toBeNull();
+
+    const inactive = setup();
+    const idleEngine = await start(inactive);
+    inactive.controller.setActive(false);
+    idleEngine.crash('boom');
+    await flush();
+    expect(inactive.controller.getState().error).toBeNull();
+    expect(builtinSynthStatus(inactive.controller.getState())).toBe('idle');
+  });
+
+  test('does not report the initial load of an engine replaced by retry', async () => {
+    const h = setup();
+    const engine = await start(h);
+    h.controller.retry();
+    await flush();
+    expect(engine.destroyed).toBe(true);
+    expect(h.controller.getState().error).toBeNull();
+    expect(builtinSynthStatus(h.controller.getState())).toBe('loading');
+  });
+
+  test('does not start deleting for a replaced engine', async () => {
+    const h = setup({ saved: savedBank() });
+    const engine = await start(h);
+    engine.loads[0]!.result.resolve('fallback');
+    h.controller.retry();
+    await flush();
+    expect(h.store.calls).not.toContain('delete');
+    expect(h.controller.getState().notice).toBeNull();
+  });
+
+  test('drops the delete result when the engine is replaced during the delete', async () => {
+    const h = setup({ saved: savedBank() });
+    const engine = await start(h);
+    const deleting = h.store.block('delete');
+    engine.loads[0]!.result.resolve('fallback');
+    await flush();
+    expect(h.store.calls).toContain('delete');
+    engine.crash('boom');
+    h.creates[1]!.resolve();
+    deleting.resolve();
+    await flush();
+    const state = h.controller.getState();
+    expect(state.notice).toBeNull();
+    expect(state.savedSoundBank).toBeNull();
+    expect(state.soundBank).toEqual(BUNDLED_SOUND_BANK);
+  });
+});
