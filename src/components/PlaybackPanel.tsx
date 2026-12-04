@@ -10,7 +10,7 @@ import {
   PLAYBACK_RATE_MIN,
   PLAYBACK_RATE_STEP,
 } from '../lib/player/scheduler.ts';
-import type { MidiScheduler } from '../lib/player/scheduler.ts';
+import type { PlaybackScheduler } from '../lib/player/scheduler.ts';
 import { keyShiftAt } from '../lib/smf/fixedKey.ts';
 import type { KeyShiftChange } from '../lib/smf/fixedKey.ts';
 import { secondsToTick } from '../lib/smf/playback.ts';
@@ -31,7 +31,7 @@ const SEEK_KEY_DIRECTIONS: Readonly<Record<string, number>> = {
 interface PlaybackPanelProps {
   sequence: PlaybackSequence;
   timing: SmfTiming;
-  scheduler: MidiScheduler;
+  scheduler: PlaybackScheduler;
   isPlaying: boolean;
   playbackRate: number;
   keyShift: number;
@@ -117,7 +117,7 @@ export function PlaybackPanel({
 interface PlaybackReadoutProps {
   sequence: PlaybackSequence;
   timing: SmfTiming;
-  scheduler: MidiScheduler;
+  scheduler: PlaybackScheduler;
   playbackRate: number;
   keyShift: number;
   keyShifts: readonly KeyShiftChange[];
@@ -403,7 +403,7 @@ function PartPanelButton({
   controls,
   onClick,
 }: {
-  scheduler: MidiScheduler;
+  scheduler: PlaybackScheduler;
   disabled: boolean;
   expanded: boolean;
   controls: string;
@@ -433,7 +433,7 @@ function PartPanelButton({
 }
 
 function useChangePulse(
-  scheduler: MidiScheduler,
+  scheduler: PlaybackScheduler,
   identityAt: (seconds: number) => string | null,
   isDraggingRef: RefObject<boolean>,
 ): number {

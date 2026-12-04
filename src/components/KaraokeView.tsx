@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { bottomAlignedScrollTop } from '../lib/layout/panelCover.ts';
-import type { MidiScheduler } from '../lib/player/scheduler.ts';
+import type { PlaybackScheduler } from '../lib/player/scheduler.ts';
 import type { PlaybackSequence } from '../lib/smf/playback.ts';
 import { secondsToTick } from '../lib/smf/playback.ts';
 import {
@@ -45,7 +45,7 @@ interface KaraokeViewProps {
   nonLyricDurations: Map<LyricSyllable, number>;
   playbackRate: number;
   sequence: PlaybackSequence;
-  scheduler: MidiScheduler;
+  scheduler: PlaybackScheduler;
 }
 
 export const KaraokeView = memo(function KaraokeView({
@@ -402,7 +402,7 @@ function KaraokeLineView({
 
 function playbackTicks(
   sequence: PlaybackSequence,
-  scheduler: MidiScheduler,
+  scheduler: PlaybackScheduler,
 ): { tick: number; lookaheadTick: number } {
   const position = scheduler.getPosition();
   return {

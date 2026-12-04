@@ -9,7 +9,7 @@ import { buildScoreRows, countScoreBars, sameScoreRows } from '../lib/layout/sco
 import type { ScoreRowSpec } from '../lib/layout/scoreRows.ts';
 import { labelSpan, spreadLabels } from '../lib/layout/spread.ts';
 import type { SpreadItem } from '../lib/layout/spread.ts';
-import type { MidiScheduler } from '../lib/player/scheduler.ts';
+import type { PlaybackScheduler } from '../lib/player/scheduler.ts';
 import { keyShiftAt } from '../lib/smf/fixedKey.ts';
 import type { KeyShiftChange } from '../lib/smf/fixedKey.ts';
 import { secondsToTick } from '../lib/smf/playback.ts';
@@ -65,7 +65,7 @@ interface LeadSheetProps {
   syllables: LyricSyllable[];
   timing: SmfTiming;
   sequence: PlaybackSequence;
-  scheduler: MidiScheduler;
+  scheduler: PlaybackScheduler;
   autoScroll: boolean;
   chordDegrees: boolean;
   keyShifts: readonly KeyShiftChange[];

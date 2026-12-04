@@ -6,7 +6,7 @@ import type {
   PlayerFailure,
 } from '../lib/player/playerController.ts';
 import { createDefaultPlayerDeps } from '../lib/player/playerDeps.ts';
-import type { MidiScheduler } from '../lib/player/scheduler.ts';
+import type { PlaybackScheduler } from '../lib/player/scheduler.ts';
 import type { KeyShiftChange } from '../lib/smf/fixedKey.ts';
 import type { PlaybackSequence } from '../lib/smf/playback.ts';
 import type { BuiltinSynthOutput } from '../lib/synth/builtinOutput.ts';
@@ -37,7 +37,7 @@ export interface BuiltinSynth {
 }
 
 export interface MidiPlayer {
-  scheduler: MidiScheduler;
+  scheduler: PlaybackScheduler;
   isPlaying: boolean;
   playbackRate: number;
   keyShift: number;

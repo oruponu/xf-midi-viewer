@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Renderer } from 'vexflow/bravura';
-import type { MidiScheduler } from '../lib/player/scheduler.ts';
+import type { PlaybackScheduler } from '../lib/player/scheduler.ts';
 import type { ChannelPart } from '../lib/smf/channelVoices.ts';
 import type { KeyShiftChange } from '../lib/smf/fixedKey.ts';
 import { secondsToTick, tickToSeconds } from '../lib/smf/playback.ts';
@@ -97,7 +97,7 @@ type ScoreViewProps = {
   parts: readonly ChannelPart[];
   rehearsals: readonly RehearsalMessage[];
   keyShifts: readonly KeyShiftChange[];
-  scheduler: MidiScheduler;
+  scheduler: PlaybackScheduler;
   title: string;
   paged: boolean;
   syllables: readonly LyricSyllable[];

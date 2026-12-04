@@ -9,7 +9,7 @@ import {
 import { usePlaybackPosition } from '../hooks/usePlaybackPosition.ts';
 import { bottomCover, PANEL_INSET_CHANGE_EVENT } from '../lib/layout/panelCover.ts';
 import { isChannelAudible } from '../lib/player/channelMask.ts';
-import type { MidiScheduler } from '../lib/player/scheduler.ts';
+import type { PlaybackScheduler } from '../lib/player/scheduler.ts';
 import { activeVoiceIndex } from '../lib/smf/channelVoices.ts';
 import type { ChannelPart } from '../lib/smf/channelVoices.ts';
 import { soundingChannels } from '../lib/smf/noteActivity.ts';
@@ -22,7 +22,7 @@ interface PartPanelProps {
   parts: readonly ChannelPart[];
   activity: NoteActivity;
   melodyChannels: readonly number[];
-  scheduler: MidiScheduler;
+  scheduler: PlaybackScheduler;
   onClose: () => void;
 }
 

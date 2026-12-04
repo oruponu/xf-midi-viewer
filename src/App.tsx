@@ -21,7 +21,7 @@ import { useSongLoader } from './hooks/useSongLoader.ts';
 import { useTheme } from './hooks/useTheme.ts';
 import { useWakeLock } from './hooks/useWakeLock.ts';
 import { MIDI_EXTENSIONS } from './lib/library/midiFiles.ts';
-import type { MidiScheduler } from './lib/player/scheduler.ts';
+import type { PlaybackScheduler } from './lib/player/scheduler.ts';
 import { buildFixedKeyShifts } from './lib/smf/fixedKey.ts';
 import type { KeyShiftChange } from './lib/smf/fixedKey.ts';
 import type { Song } from './lib/song.ts';
@@ -570,7 +570,7 @@ function PlayerScope({
   file: FileSummary | null;
   song: Song | null;
   settings: Settings;
-  scheduler: MidiScheduler;
+  scheduler: PlaybackScheduler;
   isPlaying: boolean;
   playbackRate: number;
   keyShift: number;
