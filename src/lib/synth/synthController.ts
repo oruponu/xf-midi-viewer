@@ -206,8 +206,9 @@ export function createBuiltinSynthController(deps: BuiltinSynthDeps): BuiltinSyn
     if (!engine) return;
     const operation = beginOperation(engine);
     try {
-      const data = await file.arrayBuffer();
+      let data: ArrayBuffer;
       try {
+        data = await file.arrayBuffer();
         await engine.loadSoundBank(data.slice(0), { bundled: false });
       } catch (e) {
         await operation.settled;

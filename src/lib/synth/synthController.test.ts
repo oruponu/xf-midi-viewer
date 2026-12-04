@@ -959,3 +959,17 @@ describe('BuiltinSynthController stale initial results', () => {
     expect(state.soundBank).toEqual(BUNDLED_SOUND_BANK);
   });
 });
+
+describe('BuiltinSynthController unreadable sound bank file', () => {
+  test('reports a sound bank file that cannot be read', async () => {
+    const h = setup();
+    const engine = await startLoaded(h);
+    const file = { name: 'mine.sf2', arrayBuffer: () => Promise.reject(new Error('denied')) };
+    await h.controller.loadUserSoundBank(file);
+    const state = h.controller.getState();
+    expect(state.notice).toBe('mine.sf2 を読み込めませんでした: denied');
+    expect(state.isBusy).toBe(false);
+    expect(engine.loads).toHaveLength(1);
+    expect(h.store.calls).not.toContain('save');
+  });
+});
