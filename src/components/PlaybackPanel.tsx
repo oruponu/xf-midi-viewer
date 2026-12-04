@@ -39,6 +39,8 @@ interface PlaybackPanelProps {
   isKeyFixed: boolean;
   outputReady: boolean;
   onPlay: () => void;
+  onPause: () => void;
+  onStop: () => void;
   partCount: number;
   isPartPanelOpen: boolean;
   partPanelId: string;
@@ -56,6 +58,8 @@ export function PlaybackPanel({
   isKeyFixed,
   outputReady,
   onPlay,
+  onPause,
+  onStop,
   partCount,
   isPartPanelOpen,
   partPanelId,
@@ -74,7 +78,7 @@ export function PlaybackPanel({
           aria-label={isPlaying ? '一時停止' : '再生'}
           title={isPlaying ? '一時停止' : '再生'}
           onClick={() => {
-            if (isPlaying) scheduler.pause();
+            if (isPlaying) onPause();
             else onPlay();
           }}
         >
@@ -86,7 +90,7 @@ export function PlaybackPanel({
           disabled={!canPlay}
           aria-label="停止"
           title="停止"
-          onClick={() => scheduler.stop()}
+          onClick={onStop}
         >
           <StopIcon />
         </button>

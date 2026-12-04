@@ -86,7 +86,7 @@ function App() {
   const player = useMidiPlayer(song?.sequence ?? null, fixedKeyShifts);
   const { scheduler, isPlaying } = player;
   const outputReady = player.outputReady && !player.isPreparing;
-  const { play, stop } = player;
+  const { play, pause, stop } = player;
   const { notice: playerNotice, dismiss: dismissPlayerNotice } = useFailureNotice(player.failure);
   useWakeLock(isPlaying);
 
@@ -182,12 +182,12 @@ function App() {
       if (!song || songFailed) return;
       if (isEditableTarget(e.target)) return;
       e.preventDefault();
-      if (isPlaying) scheduler.pause();
+      if (isPlaying) pause();
       else play();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isPlaying, isSettingsOpen, isLibraryOpen, song, songFailed, scheduler, play]);
+  }, [isPlaying, isSettingsOpen, isLibraryOpen, song, songFailed, pause, play]);
 
   return (
     <>
@@ -379,6 +379,8 @@ function App() {
             fixedKeyShifts={fixedKeyShifts}
             outputReady={outputReady}
             onPlay={play}
+            onPause={pause}
+            onStop={stop}
             activeTab={activeTab}
             onTabChange={setActiveTab}
             isPartPanelOpen={isPartPanelOpen}
@@ -557,6 +559,8 @@ function PlayerScope({
   fixedKeyShifts,
   outputReady,
   onPlay,
+  onPause,
+  onStop,
   activeTab,
   onTabChange,
   isPartPanelOpen,
@@ -573,6 +577,8 @@ function PlayerScope({
   fixedKeyShifts: readonly KeyShiftChange[] | null;
   outputReady: boolean;
   onPlay: () => void;
+  onPause: () => void;
+  onStop: () => void;
   activeTab: InfoPanelTab;
   onTabChange: (tab: InfoPanelTab) => void;
   isPartPanelOpen: boolean;
@@ -650,6 +656,8 @@ function PlayerScope({
             isKeyFixed={fixedKeyShifts !== null}
             outputReady={outputReady}
             onPlay={onPlay}
+            onPause={onPause}
+            onStop={onStop}
             partCount={song.channelParts.length}
             isPartPanelOpen={isPartPanelOpen}
             partPanelId={PART_PANEL_ID}
