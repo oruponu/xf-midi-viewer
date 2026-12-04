@@ -95,6 +95,35 @@ export interface SchedulerOptions {
   timers?: Timers;
 }
 
+export type PlaybackScheduler = Pick<
+  MidiScheduler,
+  | 'subscribe'
+  | 'getState'
+  | 'getPosition'
+  | 'getPositionSnapshot'
+  | 'getNoteSince'
+  | 'seek'
+  | 'setPlaybackRate'
+  | 'setKeyShift'
+  | 'toggleMute'
+  | 'toggleSolo'
+  | 'clearChannelMasks'
+  | 'sendReset'
+>;
+
+export type ControlledScheduler = PlaybackScheduler &
+  Pick<
+    MidiScheduler,
+    | 'play'
+    | 'pause'
+    | 'pauseAt'
+    | 'stop'
+    | 'setSequence'
+    | 'setOutput'
+    | 'setKeyShiftMap'
+    | 'dispose'
+  >;
+
 export const windowTimers: Timers = {
   setInterval: (fn, ms) => window.setInterval(fn, ms),
   clearInterval: (handle) => window.clearInterval(handle),
