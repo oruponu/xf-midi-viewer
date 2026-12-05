@@ -168,9 +168,19 @@ function NoticeMessage({ notice }: { notice: LibraryNotice }) {
     case 'quotaExceeded':
       return <>保存できる容量が足りないため、取り込みを途中で止めました。</>;
     case 'missing':
-      return <>「{notice.fileNames[0]}」が見つかりませんでした。一覧から外しました。</>;
+      return <>「{notice.fileNames[0]}」が見つかりませんでした。一覧から削除しました。</>;
     case 'noSongs':
       return <>選択したフォルダの直下に MIDI ファイルがありませんでした。</>;
+    case 'loadFailed':
+      return <>前回の曲の一覧を読み込めませんでした。</>;
+    case 'switchFailed':
+      return <>フォルダを切り替えられませんでした。</>;
+    case 'folderUnavailable':
+      return `フォルダ「${notice.fileNames[0]}」を開けませんでした。移動や削除をしていないか確認してください。`;
+    case 'saveFailed':
+      return <>曲の情報を保存できませんでした。</>;
+    case 'failed':
+      return <>曲の一覧の操作に失敗しました。</>;
   }
 }
 
