@@ -1,4 +1,5 @@
 import { NotSmfError, parseSmf } from './smf/parser.ts';
+import type { SmfFile } from './smf/types.ts';
 import { buildSong } from './song.ts';
 import type { Song } from './song.ts';
 
@@ -38,9 +39,13 @@ export interface SongLoader {
   load(source: SongSource, beforeSwap?: () => void): Promise<void>;
 }
 
-type ReadResult = { ok: true; song: Song } | { ok: false; reason: SongErrorReason; detail: string };
+type ReadResult =
+  { ok: true; smf: SmfFile } | { ok: false; reason: SongErrorReason; detail: string };
 
-export function createSongLoader(onChange: (state: SongState) => void): SongLoader {
+export function createSongLoader(
+  onChange: (state: SongState) => void,
+  build: (smf: SmfFile) => Song = buildSong,
+): SongLoader {
   let state = INITIAL_SONG_STATE;
   let latest = 0;
   let failureCount = 0;
@@ -57,16 +62,30 @@ export function createSongLoader(onChange: (state: SongState) => void): SongLoad
       lastModified: source.lastModified,
     };
     update({ ...state, pending: file });
+    const fail = (reason: SongErrorReason, detail: string) => {
+      failureCount += 1;
+      update({
+        current: state.current,
+        pending: null,
+        failure: { id: failureCount, file, reason, detail },
+      });
+    };
     const result = await readSong(source);
     if (token !== latest) return;
-    if (result.ok) {
-      beforeSwap?.();
-      update({ current: { file, song: result.song }, pending: null, failure: null });
-    } else {
-      failureCount += 1;
-      const failure = { id: failureCount, file, reason: result.reason, detail: result.detail };
-      update({ current: state.current, pending: null, failure });
+    if (!result.ok) {
+      fail(result.reason, result.detail);
+      return;
     }
+    // Stop the previous song before the slow build, which blocks the scheduler.
+    beforeSwap?.();
+    let song: Song;
+    try {
+      song = build(result.smf);
+    } catch (error) {
+      fail('broken', errorMessage(error));
+      return;
+    }
+    update({ current: { file, song }, pending: null, failure: null });
   };
   return { load };
 }
@@ -79,7 +98,7 @@ async function readSong(source: SongSource): Promise<ReadResult> {
     return { ok: false, reason: 'readFailed', detail: errorMessage(error) };
   }
   try {
-    return { ok: true, song: buildSong(parseSmf(buffer)) };
+    return { ok: true, smf: parseSmf(buffer) };
   } catch (error) {
     const reason = error instanceof NotSmfError ? 'notSmf' : 'broken';
     return { ok: false, reason, detail: errorMessage(error) };
