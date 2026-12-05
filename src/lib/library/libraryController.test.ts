@@ -649,5 +649,51 @@ describe('createLibraryController', () => {
       expect(library.songNames).toContain('夕焼けの坂道.mid');
       expect(library.state.notice?.kind).toBe('switchFailed');
     });
+
+    test('shows the empty screen when a switch during loading fails without a saved library', async () => {
+      const { deps, store, failNextSave } = switchingLibrary();
+      store.source = null;
+      const loading = deferred();
+      const load = deps.loadSongInfos;
+      deps.loadSongInfos = async () => {
+        await loading.promise;
+        return load();
+      };
+      const library = start(deps);
+
+      const initialized = library.init();
+      await flush();
+      failNextSave();
+      library.actions.chooseFolder();
+      await flush();
+      loading.resolve();
+      await initialized;
+      await flush();
+
+      expect(library.state.status).toBe('empty');
+      expect(library.state.notice?.kind).toBe('switchFailed');
+    });
+
+    test('shows the empty screen when a switch during a failed load fails', async () => {
+      const { deps, failNextSave } = switchingLibrary();
+      const loading = deferred();
+      deps.loadSongInfos = async () => {
+        await loading.promise;
+        throw new Error('db');
+      };
+      const library = start(deps);
+
+      const initialized = library.init();
+      await flush();
+      failNextSave();
+      library.actions.chooseFolder();
+      await flush();
+      loading.resolve();
+      await initialized;
+      await flush();
+
+      expect(library.state.status).toBe('empty');
+      expect(library.state.notice?.kind).toBe('switchFailed');
+    });
   });
 });

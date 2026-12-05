@@ -157,7 +157,7 @@ export function createLibraryController(
 
   const showSaved = async (gen: number) => {
     const target = saved;
-    if ((target?.source ?? null) !== source) {
+    if ((target?.source ?? null) !== source || state.status === 'loading') {
       source = target?.source ?? null;
       update(
         target === null
