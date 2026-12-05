@@ -139,9 +139,17 @@ export function createLibraryController(
     listed: string[] | undefined,
   ) => {
     const cancelled = () => gen !== generation;
+    let names: string[];
     try {
-      const names = listed ?? (await deps.listMidiFileNames(handle));
+      names = listed ?? (await deps.listMidiFileNames(handle));
+    } catch (error) {
       if (cancelled()) return;
+      console.error('Failed to read the song folder', error);
+      showNotice('folderUnavailable', [handle.name]);
+      return;
+    }
+    if (cancelled()) return;
+    try {
       const known = new Set(state.songs.map((s) => s.fileName));
       const total = names.filter((name) => !known.has(name)).length;
       let done = 0;
@@ -174,7 +182,8 @@ export function createLibraryController(
     } catch (error) {
       if (cancelled()) return;
       update({ progress: null });
-      console.error('Failed to read the song folder', error);
+      console.error('Failed to save the song library', error);
+      showNotice('saveFailed', []);
     }
   };
 
@@ -215,24 +224,34 @@ export function createLibraryController(
   const init = async () => {
     if (initialized) return;
     initialized = true;
+    let saved: SavedLibrarySource | null;
+    let infos: SongInfo[];
     try {
-      const [saved, infos] = await Promise.all([deps.loadLibrarySource(), deps.loadSongInfos()]);
-      if (source !== null) return;
-      if (saved === null) {
-        update({ status: 'empty' });
-        return;
-      }
-      source = saved;
-      update({
-        status: 'ready',
-        sourceKind: saved.kind,
-        folderName: saved.kind === 'folder' ? saved.handle.name : saved.name,
-        songs: sortSongs(infos),
-      });
-      if (saved.kind === 'folder' && (await deps.hasReadPermission(saved.handle))) void startScan();
+      [saved, infos] = await Promise.all([deps.loadLibrarySource(), deps.loadSongInfos()]);
     } catch (error) {
-      if (source === null) update({ status: 'empty' });
       console.error('Failed to load the song library', error);
+      if (source !== null) return;
+      update({ status: 'empty' });
+      showNotice('loadFailed', []);
+      return;
+    }
+    if (source !== null) return;
+    if (saved === null) {
+      update({ status: 'empty' });
+      return;
+    }
+    source = saved;
+    update({
+      status: 'ready',
+      sourceKind: saved.kind,
+      folderName: saved.kind === 'folder' ? saved.handle.name : saved.name,
+      songs: sortSongs(infos),
+    });
+    if (saved.kind !== 'folder') return;
+    try {
+      if (await deps.hasReadPermission(saved.handle)) void startScan();
+    } catch (error) {
+      console.error('Failed to read the song folder', error);
     }
   };
 
@@ -296,7 +315,15 @@ export function createLibraryController(
     const current = source;
     if (current?.kind !== 'folder') return;
     if (!(await ensurePermission(current.handle, true))) return;
-    const names = await deps.listMidiFileNames(current.handle);
+    let names: string[];
+    try {
+      names = await deps.listMidiFileNames(current.handle);
+    } catch (error) {
+      if (current !== source) return;
+      console.error('Failed to read the song folder', error);
+      showNotice('folderUnavailable', [current.handle.name]);
+      return;
+    }
     if (current !== source) return;
     generation += 1;
     const gen = generation;
@@ -305,9 +332,17 @@ export function createLibraryController(
     await trackScan(
       (async () => {
         if (running) await running;
-        await enqueue(async () => {
-          if (gen === generation) await deps.clearSongInfos();
-        });
+        try {
+          await enqueue(async () => {
+            if (gen === generation) await deps.clearSongInfos();
+          });
+        } catch (error) {
+          if (gen !== generation) return;
+          update({ progress: null });
+          console.error('Failed to save the song library', error);
+          showNotice('saveFailed', []);
+          return;
+        }
         if (gen !== generation) return;
         update({ songs: [], progress: null });
         await runScan(current.handle, gen, names);
@@ -347,7 +382,10 @@ export function createLibraryController(
   };
 
   const report = (task: Promise<unknown>) => {
-    task.catch((error: unknown) => console.error('Song library operation failed', error));
+    task.catch((error: unknown) => {
+      console.error('Song library operation failed', error);
+      showNotice('failed', []);
+    });
   };
 
   return {

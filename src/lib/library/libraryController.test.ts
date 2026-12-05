@@ -1,6 +1,6 @@
-import { describe, expect, test } from 'bun:test';
-import { createLibraryController } from './libraryController.ts';
-import type { LibraryDeps } from './libraryController.ts';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { createLibraryController, INITIAL_LIBRARY_STATE } from './libraryController.ts';
+import type { LibraryDeps, LibraryState } from './libraryController.ts';
 import type { SavedLibrarySource } from './libraryStore.ts';
 import type { SongInfo } from './songInfo.ts';
 
@@ -79,6 +79,25 @@ function fakeLibrary() {
   return { deps, store, folders, listed, blockNextRead };
 }
 
+const other = { name: 'Other' } as FileSystemDirectoryHandle;
+
+function start(deps: LibraryDeps) {
+  let state: LibraryState = INITIAL_LIBRARY_STATE;
+  const controller = createLibraryController((next) => {
+    state = next;
+  }, deps);
+  return {
+    init: () => controller.init(),
+    actions: controller.actions,
+    get state() {
+      return state;
+    },
+    get songNames() {
+      return state.songs.map((s) => s.fileName).toSorted();
+    },
+  };
+}
+
 describe('createLibraryController', () => {
   test('rereadAll keeps every song when a refresh starts while it waits', async () => {
     const { deps, store, blockNextRead } = fakeLibrary();
@@ -104,5 +123,167 @@ describe('createLibraryController', () => {
       ['夕焼けの坂道.mid', '帰り道の歌.mid', '星降る丘.mid'].toSorted(),
     );
     expect(store.infos.map((s) => s.fileName).toSorted()).toEqual(shown.toSorted());
+  });
+  describe('failure notices', () => {
+    let errorSpy: ReturnType<typeof spyOn>;
+    beforeEach(() => {
+      errorSpy = spyOn(console, 'error').mockImplementation(() => {});
+    });
+    afterEach(() => {
+      errorSpy.mockRestore();
+    });
+
+    test('shows loadFailed when the saved library cannot be loaded', async () => {
+      const { deps } = fakeLibrary();
+      deps.loadSongInfos = async () => {
+        throw new Error('db');
+      };
+      const library = start(deps);
+      await library.init();
+      await flush();
+
+      expect(library.state.status).toBe('empty');
+      expect(library.state.notice?.kind).toBe('loadFailed');
+    });
+
+    test('shows folderUnavailable when the folder cannot be listed during a scan', async () => {
+      const { deps } = fakeLibrary();
+      deps.listMidiFileNames = async () => {
+        throw new DOMException('gone', 'NotFoundError');
+      };
+      const library = start(deps);
+      await library.init();
+      await flush();
+
+      expect(library.state.notice).toMatchObject({
+        kind: 'folderUnavailable',
+        fileNames: ['Songs'],
+      });
+      expect(library.state.progress).toBeNull();
+      expect(library.songNames).toEqual(['夕焼けの坂道.mid', '帰り道の歌.mid'].toSorted());
+    });
+
+    test('shows folderUnavailable when rereadAll cannot list the folder', async () => {
+      const { deps } = fakeLibrary();
+      const library = start(deps);
+      await library.init();
+      await flush();
+      deps.listMidiFileNames = async () => {
+        throw new DOMException('gone', 'NotFoundError');
+      };
+
+      library.actions.rereadAll();
+      await flush();
+
+      expect(library.state.notice?.kind).toBe('folderUnavailable');
+      expect(library.songNames).toHaveLength(3);
+    });
+
+    test('clears the progress when rereadAll cannot clear the songs during a scan', async () => {
+      const { deps, blockNextRead } = fakeLibrary();
+      const read = blockNextRead('星降る丘.mid');
+      deps.clearSongInfos = async () => {
+        throw new Error('db');
+      };
+      const library = start(deps);
+      await library.init();
+      await flush();
+      expect(library.state.progress).not.toBeNull();
+
+      library.actions.rereadAll();
+      await flush();
+      read.resolve();
+      await flush();
+
+      expect(library.state.notice?.kind).toBe('saveFailed');
+      expect(library.state.progress).toBeNull();
+    });
+
+    test('shows saveFailed when a scanned song cannot be saved', async () => {
+      const { deps } = fakeLibrary();
+      deps.putSongInfo = async () => {
+        throw new Error('db');
+      };
+      const library = start(deps);
+      await library.init();
+      await flush();
+
+      expect(library.state.notice?.kind).toBe('saveFailed');
+      expect(library.songNames).not.toContain('星降る丘.mid');
+      expect(library.state.progress).toBeNull();
+    });
+
+    test('shows failed for an unexpected error', async () => {
+      const { deps } = fakeLibrary();
+      deps.pickFolder = async () => {
+        throw new Error('boom');
+      };
+      const library = start(deps);
+      await library.init();
+      await flush();
+
+      library.actions.chooseFolder();
+      await flush();
+
+      expect(library.state.notice?.kind).toBe('failed');
+    });
+
+    test('shows no notice when the permission is declined', async () => {
+      const { deps } = fakeLibrary();
+      deps.hasReadPermission = async () => false;
+      deps.requestReadPermission = async () => false;
+      const library = start(deps);
+      await library.init();
+      await flush();
+
+      library.actions.refresh({ prompt: true });
+      await flush();
+
+      expect(library.state.notice).toBeNull();
+    });
+
+    test('shows no notice for a failure of a cancelled scan', async () => {
+      const { deps, folders } = fakeLibrary();
+      folders.set(other, ['新しい歌.mid']);
+      const listing = deferred();
+      const list = deps.listMidiFileNames;
+      deps.listMidiFileNames = async (handle) => {
+        if (handle !== songs) return list(handle);
+        await listing.promise;
+        throw new DOMException('gone', 'NotFoundError');
+      };
+      deps.pickFolder = async () => other;
+      const library = start(deps);
+      await library.init();
+      await flush();
+
+      library.actions.chooseFolder();
+      await flush();
+      listing.resolve();
+      await flush();
+
+      expect(library.state.notice).toBeNull();
+    });
+
+    test('scans again on refresh after the folder could not be listed', async () => {
+      const { deps, listed } = fakeLibrary();
+      const list = deps.listMidiFileNames;
+      let failNext = true;
+      deps.listMidiFileNames = async (handle) => {
+        if (!failNext) return list(handle);
+        failNext = false;
+        listed.push(handle.name);
+        throw new DOMException('gone', 'NotFoundError');
+      };
+      const library = start(deps);
+      await library.init();
+      await flush();
+
+      library.actions.refresh({ prompt: false });
+      await flush();
+
+      expect(listed).toEqual(['Songs', 'Songs']);
+      expect(library.songNames).toHaveLength(3);
+    });
   });
 });
