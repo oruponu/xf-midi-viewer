@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { buildSong } from './song.ts';
+import type { Song } from './song.ts';
 import { createSongLoader } from './songLoader.ts';
 import type { SongSource, SongState } from './songLoader.ts';
 
@@ -186,7 +188,15 @@ describe('createSongLoader', () => {
   });
 
   test('does not call beforeSwap for a stale load', async () => {
-    const { states, loader } = record();
+    const states: SongState[] = [];
+    let builds = 0;
+    const loader = createSongLoader(
+      (state) => states.push(state),
+      (smf) => {
+        builds++;
+        return buildSong(smf);
+      },
+    );
     const a = controlledSource('a.mid');
     const b = controlledSource('b.mid');
     let callsA = 0;
@@ -201,7 +211,61 @@ describe('createSongLoader', () => {
 
     expect(callsA).toBe(0);
     expect(callsB).toBe(1);
+    expect(builds).toBe(1);
     expect(states.at(-1)!.current?.file.name).toBe('b.mid');
+  });
+
+  test('calls beforeSwap before building the song', async () => {
+    const calls: string[] = [];
+    const states: SongState[] = [];
+    let built: Song | null = null;
+    const loader = createSongLoader(
+      (state) => states.push(state),
+      (smf) => {
+        calls.push('build');
+        built = buildSong(smf);
+        return built;
+      },
+    );
+
+    await loadBytes(loader, 'a.mid', smfBytes(), () => calls.push('swap'));
+
+    expect(calls).toEqual(['swap', 'build']);
+    expect(states.at(-1)!.current?.song).toBe(built!);
+  });
+
+  test('reports a broken song when building fails', async () => {
+    const states: SongState[] = [];
+    let failBuild = false;
+    const loader = createSongLoader(
+      (state) => states.push(state),
+      (smf) => {
+        if (failBuild) throw new Error('build failed');
+        return buildSong(smf);
+      },
+    );
+    await loadBytes(loader, 'a.mid', smfBytes());
+    failBuild = true;
+    let swaps = 0;
+
+    await loadBytes(loader, 'b.mid', smfBytes(), () => swaps++);
+
+    const last = states.at(-1)!;
+    expect(swaps).toBe(1);
+    expect(last.current?.file.name).toBe('a.mid');
+    expect(last.pending).toBeNull();
+    expect(last.failure?.reason).toBe('broken');
+    expect(last.failure?.detail).toBe('build failed');
+  });
+
+  test('does not call beforeSwap when the SMF is broken', async () => {
+    const { loader } = record();
+    await loadBytes(loader, 'a.mid', smfBytes());
+    let calls = 0;
+
+    await loadBytes(loader, 'b.mid', truncatedSmfBytes(), () => calls++);
+
+    expect(calls).toBe(0);
   });
 
   test('ignores an older load that succeeds after a newer one succeeded', async () => {
