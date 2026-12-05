@@ -376,7 +376,8 @@ function App() {
             isPlaying={isPlaying}
             playbackRate={player.playbackRate}
             keyShift={player.keyShift}
-            fixedKeyShifts={fixedKeyShifts}
+            keyShifts={player.keyShifts}
+            isKeyFixed={player.isKeyFixed}
             outputReady={outputReady}
             onPlay={play}
             onPause={pause}
@@ -556,7 +557,8 @@ function PlayerScope({
   isPlaying,
   playbackRate,
   keyShift,
-  fixedKeyShifts,
+  keyShifts,
+  isKeyFixed,
   outputReady,
   onPlay,
   onPause,
@@ -574,7 +576,8 @@ function PlayerScope({
   isPlaying: boolean;
   playbackRate: number;
   keyShift: number;
-  fixedKeyShifts: readonly KeyShiftChange[] | null;
+  keyShifts: readonly KeyShiftChange[];
+  isKeyFixed: boolean;
   outputReady: boolean;
   onPlay: () => void;
   onPause: () => void;
@@ -587,11 +590,6 @@ function PlayerScope({
 }) {
   const dockRef = useRef<HTMLDivElement | null>(null);
   const chromeRef = useRef<HTMLDivElement | null>(null);
-  const manualKeyShifts = useMemo<KeyShiftChange[]>(
-    () => [{ tick: 0, semitones: keyShift }],
-    [keyShift],
-  );
-  const keyShifts = fixedKeyShifts ?? manualKeyShifts;
 
   useEffect(() => {
     const dock = dockRef.current;
@@ -653,7 +651,7 @@ function PlayerScope({
             playbackRate={playbackRate}
             keyShift={keyShift}
             keyShifts={keyShifts}
-            isKeyFixed={fixedKeyShifts !== null}
+            isKeyFixed={isKeyFixed}
             outputReady={outputReady}
             onPlay={onPlay}
             onPause={onPause}

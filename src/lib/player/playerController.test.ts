@@ -42,6 +42,8 @@ const INITIAL_SCHEDULER_STATE: SchedulerState = {
 
 class FakeScheduler implements ControlledScheduler {
   readonly calls: string[] = [];
+  readonly sequenceArgs: (PlaybackSequence | null)[] = [];
+  readonly shiftArgs: (readonly KeyShiftChange[] | null)[] = [];
   output: MidiOutputLike | null = null;
   setOutputCalls = 0;
   state: SchedulerState = INITIAL_SCHEDULER_STATE;
@@ -95,12 +97,16 @@ class FakeScheduler implements ControlledScheduler {
     this.calls.push('dispose');
     this.emit({ isPlaying: false });
   }
-  setSequence(sequence: PlaybackSequence | null): void {
-    void sequence;
-    this.calls.push('setSequence');
+  setSequence(
+    sequence: PlaybackSequence | null,
+    shifts: readonly KeyShiftChange[] | null = null,
+  ): void {
+    this.sequenceArgs.push(sequence);
+    this.shiftArgs.push(shifts);
+    this.calls.push(shifts ? 'setSequence+map' : 'setSequence');
   }
   setKeyShiftMap(shifts: readonly KeyShiftChange[] | null): void {
-    void shifts;
+    this.shiftArgs.push(shifts);
     this.calls.push('setKeyShiftMap');
   }
   setOutput(output: MidiOutputLike | null): void {
@@ -334,6 +340,10 @@ function setup(options: SetupOptions = {}) {
     visibility,
     notifications: () => notifications,
   };
+}
+
+function setCalls(env: ReturnType<typeof setup>): string[] {
+  return env.scheduler.calls.filter((call) => call.startsWith('set'));
 }
 
 async function grantAccess(env: ReturnType<typeof setup>, access: FakeAccess): Promise<void> {
@@ -662,7 +672,7 @@ describe('PlayerController playback', () => {
 
   test('a sequence or output change cancels a pending prepare', async () => {
     const changes: ((env: ReturnType<typeof setup>) => void)[] = [
-      (env) => env.controller.setSequence(fakeSequence()),
+      (env) => env.controller.setSong(fakeSequence(), null),
       (env) => env.controller.selectOutput('x'),
     ];
     for (const change of changes) {
@@ -744,16 +754,58 @@ describe('PlayerController playback', () => {
     expect(env.visibility.listeners.size).toBe(0);
   });
 
-  test('passes sequence before key shift map', () => {
+  test('passes the song and the key shift map in one call', () => {
+    const env = setup();
+    const shifts = [{ tick: 0, semitones: 2 }];
+    env.controller.setSong(fakeSequence(), shifts);
+    expect(setCalls(env)).toEqual(['setSequence+map']);
+    expect(env.scheduler.shiftArgs).toEqual([shifts]);
+    expect(env.scheduler.shiftArgs[0]).toBe(shifts);
+  });
+
+  test('passes only the key shift map when the song is unchanged', () => {
     const env = setup();
     const sequence = fakeSequence();
-    env.controller.setSequence(sequence);
-    env.controller.setKeyShiftMap([]);
-    env.controller.setSequence(sequence);
-    expect(env.scheduler.calls.filter((call) => call.startsWith('set'))).toEqual([
-      'setSequence',
-      'setKeyShiftMap',
-    ]);
+    const fixed = [{ tick: 0, semitones: 2 }];
+    const other = [{ tick: 0, semitones: -1 }];
+    env.controller.setSong(sequence, fixed);
+    env.controller.setSong(sequence, other);
+    env.controller.setSong(sequence, null);
+    expect(setCalls(env)).toEqual(['setSequence+map', 'setKeyShiftMap', 'setKeyShiftMap']);
+    expect(env.scheduler.shiftArgs[1]).toBe(other);
+    expect(env.scheduler.shiftArgs[2]).toBeNull();
+  });
+
+  test('passes the next song with the same key shift map', () => {
+    const env = setup();
+    const first = fakeSequence();
+    const second = fakeSequence();
+    const shifts = [{ tick: 0, semitones: 2 }];
+    env.controller.setSong(first, shifts);
+    env.controller.setSong(second, shifts);
+    expect(setCalls(env)).toEqual(['setSequence+map', 'setSequence+map']);
+    expect(env.scheduler.sequenceArgs[1]).toBe(second);
+    expect(env.scheduler.shiftArgs[1]).toBe(shifts);
+  });
+
+  test('does nothing when the song and the key shift map are unchanged', () => {
+    const env = setup();
+    const sequence = fakeSequence();
+    const shifts = [{ tick: 0, semitones: 2 }];
+    env.controller.setSong(sequence, shifts);
+    env.controller.setSong(sequence, shifts);
+    expect(setCalls(env)).toEqual(['setSequence+map']);
+  });
+
+  test('does not pass the song again after detach and attach', () => {
+    const env = setup();
+    const sequence = fakeSequence();
+    const shifts = [{ tick: 0, semitones: 2 }];
+    env.controller.setSong(sequence, shifts);
+    env.controller.detach();
+    env.controller.attach();
+    env.controller.setSong(sequence, shifts);
+    expect(setCalls(env)).toEqual(['setSequence+map']);
   });
 
   test('detach during prepare clears preparing and drops the late result', async () => {
@@ -797,16 +849,16 @@ describe('PlayerController clock, failures and lifecycle', () => {
   test('drops a prepare failure when the song changes', async () => {
     const env = setup();
     const first = fakeSequence();
-    env.controller.setSequence(first);
+    env.controller.setSong(first, null);
     env.synth.ready();
     env.controller.play();
     env.synth.prepares[0]!.reject(new Error('x'));
     await flush();
     expect(env.controller.getState().failure).not.toBeNull();
-    env.controller.setSequence(fakeSequence());
+    env.controller.setSong(fakeSequence(), null);
     expect(env.controller.getState().failure).toBeNull();
     expect(env.controller.getState().playerError).toBeNull();
-    env.controller.setSequence(first);
+    env.controller.setSong(first, null);
     expect(env.controller.getState().failure).toBeNull();
   });
 
@@ -834,7 +886,7 @@ describe('PlayerController clock, failures and lifecycle', () => {
     env.scheduler.emit({ sendError: { error: new Error('s') } });
     expect(env.controller.getState().failure?.message).toBe('音声を開始できませんでした: p');
 
-    env.controller.setSequence(fakeSequence());
+    env.controller.setSong(fakeSequence(), null);
     expect(env.controller.getState().failure).toEqual({ message: '音の送信に失敗しました: s' });
 
     const notice = processorFailureNotice('boom', BUNDLED_SOUND_BANK);

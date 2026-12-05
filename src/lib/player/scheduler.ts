@@ -177,7 +177,10 @@ export class MidiScheduler {
   getPosition = (): number =>
     this.intervalHandle === null ? this.position : this.audiblePosition(this.now());
 
-  setSequence(sequence: PlaybackSequence | null): void {
+  setSequence(
+    sequence: PlaybackSequence | null,
+    keyShifts: readonly KeyShiftChange[] | null = null,
+  ): void {
     if (this.intervalHandle !== null) {
       this.stopInternal(true);
     } else {
@@ -185,7 +188,8 @@ export class MidiScheduler {
       this.positionSnapshot = 0;
     }
     this.sequence = sequence;
-    this.transposedMessages = null;
+    this.transposedMessages =
+      keyShifts && sequence ? transposeMessages(sequence.midiMessages, keyShifts) : null;
     this.noteSince = new Array<number>(16).fill(0);
     this.setState({
       playbackRate: 1,
