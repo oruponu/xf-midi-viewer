@@ -235,8 +235,15 @@ function cellLayers(staff: ScoreStaff, bi: number): { items: ScoreItem[]; drumVo
 }
 
 // Each staff is its own SVG, so the upper staff of a grand staff extends its barlines down to the
-// lower staff (copying their x and width, which covers double and final barlines) and draws the brace.
-function connectGrandStaff(ctx: RenderContext, stave: Stave, bi: number, width: number): void {
+// lower staff (copying their x and width, which covers double and final barlines) and, if asked,
+// draws the brace.
+function connectGrandStaff(
+  ctx: RenderContext,
+  stave: Stave,
+  bi: number,
+  width: number,
+  brace: boolean,
+): void {
   const top = stave.getYForLine(4);
   const lower = new Stave(0, stave.getY() + STAFF_GAP, width);
   const bottom = lower.getYForLine(0);
@@ -252,7 +259,28 @@ function connectGrandStaff(ctx: RenderContext, stave: Stave, bi: number, width: 
     }
     ctx.closeGroup();
   }
-  if (bi === 0) new StaveConnector(stave, lower).setType('brace').setContext(ctx).draw();
+  if (brace && bi === 0) new StaveConnector(stave, lower).setType('brace').setContext(ctx).draw();
+}
+
+function setEndBarline(stave: Stave, model: ScoreModel, bi: number): void {
+  if (bi === model.bars.length - 1) stave.setEndBarType(BarlineType.END);
+  else if (model.bars[bi + 1]!.sectionStart) stave.setEndBarType(BarlineType.DOUBLE);
+}
+
+// The staff lines and barlines of a cell, drawn where drawCell draws them, to stand in for the cell
+// until it is drawn.
+export function drawStaffPlaceholder(
+  ctx: RenderContext,
+  model: ScoreModel,
+  bi: number,
+  si: number,
+  geometry: BarGeometry,
+): void {
+  const width = geometry.width[bi]!;
+  const stave = new ScoreStave(0, TOP, width);
+  setEndBarline(stave, model, bi);
+  stave.setContext(ctx).draw();
+  if (model.staves[si + 1]?.continuation) connectGrandStaff(ctx, stave, bi, width, false);
 }
 
 function buildLayers(model: ScoreModel, bi: number, staff: ScoreStaff) {
@@ -309,11 +337,10 @@ export function drawCell(
   const prefix = geometry.prefix[bi]!;
   const stave = new ScoreStave(0, TOP, width);
   addBarModifiers(stave, model, bi, staff);
-  if (bi === model.bars.length - 1) stave.setEndBarType(BarlineType.END);
-  else if (model.bars[bi + 1]!.sectionStart) stave.setEndBarType(BarlineType.DOUBLE);
+  setEndBarline(stave, model, bi);
   stave.setNoteStartX(prefix);
   stave.setContext(ctx).draw();
-  if (model.staves[si + 1]?.continuation) connectGrandStaff(ctx, stave, bi, width);
+  if (model.staves[si + 1]?.continuation) connectGrandStaff(ctx, stave, bi, width, true);
 
   const layers = buildLayers(model, bi, staff);
   const voices = layers.map((l) => l.voice);

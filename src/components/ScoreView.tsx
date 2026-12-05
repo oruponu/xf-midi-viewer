@@ -42,9 +42,11 @@ import {
   SAMPLE_WINDOW_MS,
 } from '../lib/momentum.ts';
 import type { MotionSample } from '../lib/momentum.ts';
+import { cellsInView } from '../lib/score/cells.ts';
 import {
   drawCell,
   drawSignature,
+  drawStaffPlaceholder,
   measureKeyChange,
   measurePrefix,
   measureSignature,
@@ -60,6 +62,7 @@ import { LYRIC_BAND_PX, LYRIC_GAP_PX, lyricElement, measureLyrics } from './scor
 const LABEL_WIDTH = 120;
 const PLAYHEAD_RATIO = 0.25;
 const FRAME_BUDGET_MS = 6;
+const PLACEHOLDER_BUDGET_MS = 4;
 const BOTTOM_ROOM = 30;
 const HALF_STAFF = 20;
 const NOTE_MARGIN = 10;
@@ -666,7 +669,7 @@ export function ScoreView({
     viewport.addEventListener('touchend', onTouchEnd);
     viewport.addEventListener('touchcancel', onTouchCancel);
 
-    const renderCell = (bi: number, si: number) => {
+    const cellElement = (bi: number, si: number) => {
       const div = document.createElement('div');
       const width = geometry.width[bi]!;
       const renderer = new Renderer(div, Renderer.Backends.SVG);
@@ -678,6 +681,30 @@ export function ScoreView({
       div.style.height = `${STAFF_GAP * SCALE}px`;
       div.style.left = `${geometry.x[bi]! * SCALE + HOST_PAD}px`;
       div.style.top = `${(pad.top + rows.tops[si]!) * SCALE}px`;
+      return { div, ctx };
+    };
+
+    const markLeadBarline = (div: HTMLElement, bi: number) => {
+      const keyChange = keyChangeWidths[bi]!;
+      const barline = keyChange > 0 ? div.querySelector<SVGElement>('.vf-stavebarline') : null;
+      if (barline) {
+        barline.classList.add('score-view-lead-barline');
+        barline.style.setProperty('--key-change', `${keyChange}px`);
+      }
+    };
+
+    const placeholders = new Map<number, HTMLElement>();
+    const renderPlaceholder = (bi: number, si: number) => {
+      const { div, ctx } = cellElement(bi, si);
+      drawStaffPlaceholder(ctx, model, bi, si, geometry);
+      if (paged) markLeadBarline(div, bi);
+      host.appendChild(div);
+      placeholders.set(bi * STAFF_KEY + si, div);
+    };
+
+    const renderCell = (bi: number, si: number) => {
+      const { div, ctx } = cellElement(bi, si);
+      const width = geometry.width[bi]!;
       if (drawCell(ctx, model, bi, si, geometry)) div.classList.add('score-view-cell--mark');
       const lyrics = lyricLayout.byStaff.get(si)?.get(bi);
       const lyricTop = rows.lyricTops[si];
@@ -708,15 +735,13 @@ export function ScoreView({
       }
       if (paged) {
         addTieEnds(div, width, keyChangeWidths[bi + 1] ?? 0);
-        const keyChange = keyChangeWidths[bi]!;
-        const barline = keyChange > 0 ? div.querySelector<SVGElement>('.vf-stavebarline') : null;
-        if (barline) {
-          barline.classList.add('score-view-lead-barline');
-          barline.style.setProperty('--key-change', `${keyChange}px`);
-        }
+        markLeadBarline(div, bi);
       }
+      const key = bi * STAFF_KEY + si;
       host.appendChild(div);
-      rendered.set(bi * STAFF_KEY + si, div);
+      rendered.set(key, div);
+      placeholders.get(key)?.remove();
+      placeholders.delete(key);
     };
 
     const loop = () => {
@@ -765,6 +790,8 @@ export function ScoreView({
       let keepFrom: number;
       let keepTo: number;
       let near: number;
+      let viewFrom: number;
+      let viewTo: number;
       let labelTick: number;
       let shown: ScorePage | null = null;
       let shownTailBar = -1;
@@ -810,6 +837,8 @@ export function ScoreView({
         shownTailBar = tailBar;
         shownLeadBar = start > page.start ? page.firstBar : -1;
         to = keepTo = next.end - 0.5;
+        viewFrom = page.start + 0.5;
+        viewTo = page.end - 0.5;
         near = following ? lineX : page.start;
         labelTick = following ? tick : pageStartTick(page, geometry, model.bars);
       } else {
@@ -826,31 +855,33 @@ export function ScoreView({
         to = x + viewWidth * (1 - PLAYHEAD_RATIO) + RENDER_MARGIN;
         keepFrom = from - viewWidth;
         keepTo = to + viewWidth;
+        viewFrom = x - viewWidth * PLAYHEAD_RATIO;
+        viewTo = x + viewWidth * (1 - PLAYHEAD_RATIO);
         near = x;
         labelTick = x === playheadX ? tick : xToTick(geometry, model.bars, x);
       }
       setLabelKey(placements.map((p) => labelIndexAt(p.staff.labels, labelTick)).join(','));
 
       const top = viewport.getBoundingClientRect().top + pad.top * SCALE * zoom;
-      const [firstRow, lastRow] = rowRange(
-        rows,
-        -top / (SCALE * zoom),
-        (window.innerHeight - top) / (SCALE * zoom),
-        1,
-      );
+      const viewTop = -top / (SCALE * zoom);
+      const viewBottom = (window.innerHeight - top) / (SCALE * zoom);
+      const [firstRow, lastRow] = rowRange(rows, viewTop, viewBottom, 1);
+      const [viewFirstRow, viewLastRow] = rowRange(rows, viewTop, viewBottom, 0);
 
-      for (const [key, el] of rendered) {
-        const bi = Math.floor(key / STAFF_KEY);
-        const si = key % STAFF_KEY;
-        const bx = geometry.x[bi]!;
-        const outside =
-          bx + geometry.width[bi]! < keepFrom ||
-          bx > keepTo ||
-          si < firstRow - 2 ||
-          si > lastRow + 2;
-        if (outside) {
-          el.remove();
-          rendered.delete(key);
+      for (const cells of [rendered, placeholders]) {
+        for (const [key, el] of cells) {
+          const bi = Math.floor(key / STAFF_KEY);
+          const si = key % STAFF_KEY;
+          const bx = geometry.x[bi]!;
+          const outside =
+            bx + geometry.width[bi]! < keepFrom ||
+            bx > keepTo ||
+            si < firstRow - 2 ||
+            si > lastRow + 2;
+          if (outside) {
+            el.remove();
+            cells.delete(key);
+          }
         }
       }
       const wanted: [number, number][] = [];
@@ -869,15 +900,33 @@ export function ScoreView({
         if (performance.now() - frameStart > FRAME_BUDGET_MS) break;
         renderCell(bi, si);
       }
+      const placeholderStart = performance.now();
+      const bare = wanted.filter(([bi, si]) => {
+        const key = bi * STAFF_KEY + si;
+        return !rendered.has(key) && !placeholders.has(key);
+      });
+      for (const [bi, si] of cellsInView(
+        bare,
+        geometry,
+        viewFrom,
+        viewTo,
+        viewFirstRow,
+        viewLastRow,
+      )) {
+        if (performance.now() - placeholderStart > PLACEHOLDER_BUDGET_MS) break;
+        renderPlaceholder(bi, si);
+      }
       if (shown) {
         // Hidden rather than covered: a cell paints its accidentals and ties outside its box.
-        for (const [key, el] of rendered) {
-          const bi = Math.floor(key / STAFF_KEY);
-          const tail = bi === shownTailBar;
-          const visibility = bi < shown.firstBar || bi > shown.lastBar ? 'hidden' : '';
-          if (el.style.visibility !== visibility) el.style.visibility = visibility;
-          el.classList.toggle('score-view-cell--tail', tail);
-          el.classList.toggle('score-view-cell--lead', bi === shownLeadBar);
+        for (const cells of [rendered, placeholders]) {
+          for (const [key, el] of cells) {
+            const bi = Math.floor(key / STAFF_KEY);
+            const tail = bi === shownTailBar;
+            const visibility = bi < shown.firstBar || bi > shown.lastBar ? 'hidden' : '';
+            if (el.style.visibility !== visibility) el.style.visibility = visibility;
+            el.classList.toggle('score-view-cell--tail', tail);
+            el.classList.toggle('score-view-cell--lead', bi === shownLeadBar);
+          }
         }
       }
       raf = requestAnimationFrame(loop);
