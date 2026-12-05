@@ -71,8 +71,7 @@ export interface PlayerController {
   subscribe(listener: () => void): () => void;
   attach(): void;
   detach(): void;
-  setSequence(sequence: PlaybackSequence | null): void;
-  setKeyShiftMap(shifts: readonly KeyShiftChange[] | null): void;
+  setSong(sequence: PlaybackSequence | null, keyShiftMap: readonly KeyShiftChange[] | null): void;
   setTouchPrimary(touchPrimary: boolean): void;
   play(): void;
   pause(): void;
@@ -114,6 +113,7 @@ export function createPlayerController(deps: PlayerDeps): PlayerController {
   let syncing = false;
   let dirty = false;
   let sequence: PlaybackSequence | null = null;
+  let keyShiftMap: readonly KeyShiftChange[] | null = null;
   let touchPrimary = false;
   // Bumped whenever a pending prepare must no longer start playback.
   let playRequest = 0;
@@ -427,14 +427,18 @@ export function createPlayerController(deps: PlayerDeps): PlayerController {
       synth.detach();
       sync();
     },
-    setSequence: (next) => {
-      if (next === sequence) return;
-      sequence = next;
-      playRequest += 1;
-      scheduler.setSequence(next);
-      sync();
+    setSong: (nextSequence, nextKeyShiftMap) => {
+      if (nextSequence !== sequence) {
+        sequence = nextSequence;
+        keyShiftMap = nextKeyShiftMap;
+        playRequest += 1;
+        scheduler.setSequence(nextSequence, nextKeyShiftMap);
+        sync();
+      } else if (nextKeyShiftMap !== keyShiftMap) {
+        keyShiftMap = nextKeyShiftMap;
+        scheduler.setKeyShiftMap(nextKeyShiftMap);
+      }
     },
-    setKeyShiftMap: (shifts) => scheduler.setKeyShiftMap(shifts),
     setTouchPrimary: (next) => {
       touchPrimary = next;
       sync();

@@ -41,6 +41,8 @@ export interface MidiPlayer {
   isPlaying: boolean;
   playbackRate: number;
   keyShift: number;
+  keyShifts: readonly KeyShiftChange[];
+  isKeyFixed: boolean;
   midiAccessState: MidiAccessState;
   playerError: string | null;
   failure: PlayerFailure | null;
@@ -74,9 +76,15 @@ export function useMidiPlayer(
     return () => controller.detach();
   }, [controller]);
 
-  useEffect(() => controller.setSequence(sequence), [controller, sequence]);
-  useEffect(() => controller.setKeyShiftMap(keyShiftMap), [controller, keyShiftMap]);
+  useEffect(() => controller.setSong(sequence, keyShiftMap), [controller, sequence, keyShiftMap]);
   useEffect(() => controller.setTouchPrimary(isTouchPrimary), [controller, isTouchPrimary]);
+
+  const manualKeyShifts = useMemo(
+    (): readonly KeyShiftChange[] => [{ tick: 0, semitones: state.keyShift }],
+    [state.keyShift],
+  );
+  const keyShifts = keyShiftMap ?? manualKeyShifts;
+  const isKeyFixed = keyShiftMap !== null;
 
   const builtin = useMemo(
     (): BuiltinSynth => ({
@@ -101,6 +109,8 @@ export function useMidiPlayer(
     () => ({
       scheduler,
       ...state,
+      keyShifts,
+      isKeyFixed,
       builtin,
       requestMidiAccess: controller.requestMidiAccess,
       selectOutput: controller.selectOutput,
@@ -108,6 +118,6 @@ export function useMidiPlayer(
       pause: controller.pause,
       stop: controller.stop,
     }),
-    [scheduler, state, builtin, controller],
+    [scheduler, state, keyShifts, isKeyFixed, builtin, controller],
   );
 }
