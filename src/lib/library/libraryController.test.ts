@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
-import type { SongInfo } from '../lib/library/songInfo.ts';
+import type { SongInfo } from './songInfo.ts';
 
 function smfFile(name: string): File {
   const bytes = new Uint8Array([
@@ -30,7 +30,7 @@ const blockNextRead = (name: string) => {
   return gate;
 };
 
-mock.module('../lib/library/folderAccess.ts', () => ({
+mock.module('./folderAccess.ts', () => ({
   supportsFolderAccess: () => true,
   pickFolder: async () => handle,
   hasReadPermission: async () => true,
@@ -43,7 +43,7 @@ mock.module('../lib/library/folderAccess.ts', () => ({
   },
 }));
 
-mock.module('../lib/library/libraryStore.ts', () => ({
+mock.module('./libraryStore.ts', () => ({
   loadLibrarySource: async () => ({ kind: 'folder', handle }),
   loadSongInfos: async () => [...savedInfos],
   replaceLibrary: async () => {
@@ -62,7 +62,7 @@ mock.module('../lib/library/libraryStore.ts', () => ({
   loadStoredSongData: async () => null,
 }));
 
-const { createLibraryController } = await import('./useLibrary.ts');
+const { createLibraryController } = await import('./libraryController.ts');
 
 describe('createLibraryController', () => {
   beforeEach(() => {
