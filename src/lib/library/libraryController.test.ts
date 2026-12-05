@@ -80,6 +80,7 @@ function fakeLibrary() {
 }
 
 const other = { name: 'Other' } as FileSystemDirectoryHandle;
+const third = { name: 'Third' } as FileSystemDirectoryHandle;
 
 function start(deps: LibraryDeps) {
   let state: LibraryState = INITIAL_LIBRARY_STATE;
@@ -284,6 +285,369 @@ describe('createLibraryController', () => {
 
       expect(listed).toEqual(['Songs', 'Songs']);
       expect(library.songNames).toHaveLength(3);
+    });
+  });
+
+  describe('folder switching', () => {
+    let errorSpy: ReturnType<typeof spyOn>;
+    beforeEach(() => {
+      errorSpy = spyOn(console, 'error').mockImplementation(() => {});
+    });
+    afterEach(() => {
+      errorSpy.mockRestore();
+    });
+
+    function switchingLibrary() {
+      const fake = fakeLibrary();
+      fake.folders.set(other, ['新しい歌.mid']);
+      fake.folders.set(third, ['星降る丘.mid']);
+      const picks: FileSystemDirectoryHandle[] = [];
+      fake.deps.pickFolder = async () => picks.shift() ?? other;
+      const replace = fake.deps.replaceLibrary;
+      const saves: { gate: ReturnType<typeof deferred> | null; fail: boolean }[] = [];
+      fake.deps.replaceLibrary = async (source) => {
+        const save = saves.shift();
+        if (save?.gate) await save.gate.promise;
+        if (save?.fail) throw new Error('db');
+        await replace(source);
+      };
+      const blockNextSave = () => {
+        const gate = deferred();
+        saves.push({ gate, fail: false });
+        return gate;
+      };
+      const failNextSave = (gate: ReturnType<typeof deferred> | null = null) => {
+        saves.push({ gate, fail: true });
+      };
+      return { ...fake, picks, blockNextSave, failNextSave };
+    }
+
+    const savedHandle = (source: SavedLibrarySource | null) =>
+      source?.kind === 'folder' ? source.handle : null;
+
+    test('keeps the previous folder on screen until the new folder is saved', async () => {
+      const { deps, store, blockNextSave } = switchingLibrary();
+      const library = start(deps);
+      await library.init();
+      await flush();
+
+      const saving = blockNextSave();
+      library.actions.chooseFolder();
+      await flush();
+
+      expect(library.state.folderName).toBe('Songs');
+      expect(library.songNames).toHaveLength(3);
+
+      saving.resolve();
+      await flush();
+
+      expect(library.state.folderName).toBe('Other');
+      expect(savedHandle(store.source)).toBe(other);
+      expect(library.songNames).toEqual(['新しい歌.mid']);
+    });
+
+    test('stays on the previous folder and rescans it when saving fails', async () => {
+      const { deps, store, listed, failNextSave } = switchingLibrary();
+      const library = start(deps);
+      await library.init();
+      await flush();
+
+      failNextSave();
+      library.actions.chooseFolder();
+      await flush();
+
+      expect(library.state.folderName).toBe('Songs');
+      expect(library.songNames).toHaveLength(3);
+      expect(library.state.notice?.kind).toBe('switchFailed');
+      expect(savedHandle(store.source)).toBe(songs);
+      expect(listed).toEqual(['Songs', 'Songs']);
+    });
+
+    test('keeps only the later folder when another folder is chosen while saving', async () => {
+      const { deps, store, picks, blockNextSave } = switchingLibrary();
+      const library = start(deps);
+      await library.init();
+      await flush();
+
+      picks.push(other, third);
+      const saving = blockNextSave();
+      library.actions.chooseFolder();
+      await flush();
+      library.actions.chooseFolder();
+      await flush();
+      saving.resolve();
+      await flush();
+
+      expect(library.state.folderName).toBe('Third');
+      expect(savedHandle(store.source)).toBe(third);
+      expect(library.state.notice).toBeNull();
+    });
+
+    test('shows the last saved folder when a later save fails', async () => {
+      const { deps, store, listed, picks, blockNextSave, failNextSave } = switchingLibrary();
+      const library = start(deps);
+      await library.init();
+      await flush();
+
+      picks.push(other, third);
+      const saving = blockNextSave();
+      failNextSave();
+      library.actions.chooseFolder();
+      await flush();
+      library.actions.chooseFolder();
+      await flush();
+      saving.resolve();
+      await flush();
+
+      expect(library.state.folderName).toBe('Other');
+      expect(library.songNames).toEqual(['新しい歌.mid']);
+      expect(library.state.notice?.kind).toBe('switchFailed');
+      expect(savedHandle(store.source)).toBe(other);
+      expect(listed).toContain('Other');
+    });
+
+    test('shows the last saved stored library when a later save fails', async () => {
+      const { deps, picks, blockNextSave, failNextSave } = switchingLibrary();
+      let stored = 0;
+      deps.putStoredSong = async () => {
+        stored += 1;
+      };
+      const library = start(deps);
+      await library.init();
+      await flush();
+
+      picks.push(third);
+      const saving = blockNextSave();
+      failNextSave();
+      library.actions.importFolder([smfFile('帰り道の歌.mid')], 'replace');
+      await flush();
+      library.actions.chooseFolder();
+      await flush();
+      saving.resolve();
+      await flush();
+
+      expect(library.state.sourceKind).toBe('stored');
+      expect(library.state.folderName).toBe('選択した曲');
+      expect(library.songNames).toEqual([]);
+      expect(library.state.notice?.kind).toBe('switchFailed');
+      expect(stored).toBe(0);
+    });
+
+    test('does not start an old-folder scan while a new folder is being saved', async () => {
+      const { deps, store, listed, blockNextSave } = switchingLibrary();
+      const library = start(deps);
+      await library.init();
+      await flush();
+
+      const saving = blockNextSave();
+      library.actions.chooseFolder();
+      await flush();
+      library.actions.refresh({ prompt: false });
+      library.actions.rereadAll();
+      await flush();
+      saving.resolve();
+      await flush();
+
+      expect(listed).toEqual(['Songs', 'Other']);
+      expect(store.infos.map((s) => s.fileName)).toEqual(['新しい歌.mid']);
+      expect(library.songNames).toEqual(['新しい歌.mid']);
+    });
+
+    test('does not remove a missing song while a new folder is being saved', async () => {
+      const { deps, blockNextSave } = switchingLibrary();
+      const deleted: string[] = [];
+      const remove = deps.deleteSongs;
+      deps.deleteSongs = async (fileNames) => {
+        deleted.push(...fileNames);
+        await remove(fileNames);
+      };
+      const library = start(deps);
+      await library.init();
+      await flush();
+      deps.readFolderFile = async () => {
+        throw new DOMException('gone', 'NotFoundError');
+      };
+
+      const saving = blockNextSave();
+      library.actions.chooseFolder();
+      await flush();
+      const opened = await library.actions.openSong('夕焼けの坂道.mid');
+      saving.resolve();
+      await flush();
+
+      expect(opened).toBeNull();
+      expect(deleted).toEqual([]);
+      expect(library.state.notice?.kind).not.toBe('missing');
+    });
+
+    test('does not reread the old folder when its listing finishes during a switch', async () => {
+      const { deps, store, blockNextSave } = switchingLibrary();
+      const library = start(deps);
+      await library.init();
+      await flush();
+      const listing = deferred();
+      let blockListing = true;
+      const list = deps.listMidiFileNames;
+      deps.listMidiFileNames = async (handle) => {
+        if (handle === songs && blockListing) {
+          blockListing = false;
+          await listing.promise;
+        }
+        return list(handle);
+      };
+
+      library.actions.rereadAll();
+      await flush();
+      const saving = blockNextSave();
+      library.actions.chooseFolder();
+      await flush();
+      listing.resolve();
+      await flush();
+      saving.resolve();
+      await flush();
+
+      expect(library.state.folderName).toBe('Other');
+      expect(savedHandle(store.source)).toBe(other);
+      expect(store.infos.map((s) => s.fileName)).toEqual(['新しい歌.mid']);
+      expect(library.songNames).toEqual(['新しい歌.mid']);
+    });
+
+    test('does not reread the old folder when its listing finishes after a failed switch', async () => {
+      const { deps, failNextSave } = switchingLibrary();
+      let cleared = 0;
+      deps.clearSongInfos = async () => {
+        cleared += 1;
+      };
+      const library = start(deps);
+      await library.init();
+      await flush();
+      const listing = deferred();
+      let blockListing = true;
+      const list = deps.listMidiFileNames;
+      deps.listMidiFileNames = async (handle) => {
+        if (handle === songs && blockListing) {
+          blockListing = false;
+          await listing.promise;
+        }
+        return list(handle);
+      };
+
+      library.actions.rereadAll();
+      await flush();
+      failNextSave();
+      library.actions.chooseFolder();
+      await flush();
+      listing.resolve();
+      await flush();
+
+      expect(cleared).toBe(0);
+      expect(library.songNames).toHaveLength(3);
+      expect(library.state.notice?.kind).toBe('switchFailed');
+    });
+
+    test('does not remove a missing song when the switch finishes during the read', async () => {
+      const { deps, blockNextSave } = switchingLibrary();
+      const deleted: string[] = [];
+      const remove = deps.deleteSongs;
+      deps.deleteSongs = async (fileNames) => {
+        deleted.push(...fileNames);
+        await remove(fileNames);
+      };
+      const library = start(deps);
+      await library.init();
+      await flush();
+      const reading = deferred();
+      const read = deps.readFolderFile;
+      deps.readFolderFile = async (handle, name) => {
+        if (name !== '夕焼けの坂道.mid') return read(handle, name);
+        await reading.promise;
+        throw new DOMException('gone', 'NotFoundError');
+      };
+
+      const saving = blockNextSave();
+      library.actions.chooseFolder();
+      await flush();
+      const opened = library.actions.openSong('夕焼けの坂道.mid');
+      await flush();
+      saving.resolve();
+      await flush();
+      reading.resolve();
+
+      expect(await opened).toBeNull();
+      await flush();
+      expect(deleted).toEqual([]);
+      expect(library.state.notice?.kind).not.toBe('missing');
+      expect(library.songNames).toEqual(['新しい歌.mid']);
+    });
+
+    test('treats an add import as a replace while a new folder is being saved', async () => {
+      const { deps, store, blockNextSave } = switchingLibrary();
+      store.source = { kind: 'stored', name: '取り込んだ曲' };
+      const library = start(deps);
+      await library.init();
+      await flush();
+
+      const saving = blockNextSave();
+      library.actions.chooseFolder();
+      await flush();
+      library.actions.importFolder([smfFile('星降る丘.mid')], 'add');
+      await flush();
+      saving.resolve();
+      await flush();
+
+      expect(store.source).toEqual({ kind: 'stored', name: '選択した曲' });
+      expect(store.infos.map((s) => s.fileName)).toEqual(['星降る丘.mid']);
+      expect(library.songNames).toEqual(['星降る丘.mid']);
+    });
+
+    test('keeps the saved songs when a switch fails after rereadAll cleared them', async () => {
+      const { deps, store, failNextSave } = switchingLibrary();
+      const library = start(deps);
+      await library.init();
+      await flush();
+      const clearing = deferred();
+      const clear = deps.clearSongInfos;
+      deps.clearSongInfos = async () => {
+        await clearing.promise;
+        await clear();
+      };
+
+      library.actions.rereadAll();
+      await flush();
+      failNextSave();
+      library.actions.chooseFolder();
+      await flush();
+      clearing.resolve();
+      await flush();
+
+      expect(library.state.notice?.kind).toBe('switchFailed');
+      expect(library.songNames).toHaveLength(3);
+      expect(store.infos.map((s) => s.fileName).toSorted()).toEqual(library.songNames);
+    });
+
+    test('shows the loaded folder when a switch during loading fails', async () => {
+      const { deps, failNextSave } = switchingLibrary();
+      const loading = deferred();
+      const load = deps.loadSongInfos;
+      deps.loadSongInfos = async () => {
+        await loading.promise;
+        return load();
+      };
+      const library = start(deps);
+
+      const initialized = library.init();
+      await flush();
+      failNextSave();
+      library.actions.chooseFolder();
+      await flush();
+      loading.resolve();
+      await initialized;
+      await flush();
+
+      expect(library.state.folderName).toBe('Songs');
+      expect(library.songNames).toContain('帰り道の歌.mid');
+      expect(library.songNames).toContain('夕焼けの坂道.mid');
+      expect(library.state.notice?.kind).toBe('switchFailed');
     });
   });
 });

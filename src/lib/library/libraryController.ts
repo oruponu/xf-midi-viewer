@@ -78,6 +78,9 @@ export function createLibraryController(
 } {
   let state = INITIAL_LIBRARY_STATE;
   let source: SavedLibrarySource | null = null;
+  // The source the database last saved, so the screen can follow it when a later switch fails.
+  let saved: { source: SavedLibrarySource; songs: SongInfo[] } | null = null;
+  let switching = false;
   // Bumped when the folder changes or is reread; work from an older generation is dropped.
   let generation = 0;
   let scan: Promise<void> | null = null;
@@ -112,25 +115,70 @@ export function createLibraryController(
     return next;
   };
 
-  const replaceSource = async (next: SavedLibrarySource): Promise<number> => {
+  const sourceName = (s: SavedLibrarySource) => (s.kind === 'folder' ? s.handle.name : s.name);
+
+  const replaceSource = async (next: SavedLibrarySource): Promise<number | null> => {
     generation += 1;
     const gen = generation;
     gate.invalidate();
     scan = null;
     scanned = false;
+    switching = true;
+    update({ progress: null });
+    let failure: { error: unknown } | null = null;
+    try {
+      await enqueue(async () => {
+        if (gen !== generation) return;
+        await deps.replaceLibrary(next);
+        saved = { source: next, songs: [] };
+      });
+    } catch (error) {
+      failure = { error };
+    }
+    if (gen !== generation) return null;
+    switching = false;
+    if (failure) {
+      console.error('Failed to switch the song library', failure.error);
+      showNotice('switchFailed', []);
+      await showSaved(gen);
+      return null;
+    }
     source = next;
     update({
       status: 'ready',
       sourceKind: next.kind,
-      folderName: next.kind === 'folder' ? next.handle.name : next.name,
+      folderName: sourceName(next),
       songs: [],
       progress: null,
       notice: null,
     });
-    await enqueue(async () => {
-      if (gen === generation) await deps.replaceLibrary(next);
-    });
     return gen;
+  };
+
+  const showSaved = async (gen: number) => {
+    const target = saved;
+    if ((target?.source ?? null) !== source) {
+      source = target?.source ?? null;
+      update(
+        target === null
+          ? { status: 'empty', sourceKind: null, folderName: null, songs: [], progress: null }
+          : {
+              status: 'ready',
+              sourceKind: target.source.kind,
+              folderName: sourceName(target.source),
+              songs: sortSongs(target.songs),
+              progress: null,
+            },
+      );
+    }
+    if (target?.source.kind !== 'folder') return;
+    try {
+      if ((await deps.hasReadPermission(target.source.handle)) && gen === generation) {
+        void startScan();
+      }
+    } catch (error) {
+      console.error('Failed to read the song folder', error);
+    }
   };
 
   const runScan = async (
@@ -197,7 +245,7 @@ export function createLibraryController(
 
   const startScan = (): Promise<void> => {
     if (scan) return scan;
-    if (source?.kind !== 'folder') return Promise.resolve();
+    if (switching || source?.kind !== 'folder') return Promise.resolve();
     return trackScan(runScan(source.handle, generation, undefined));
   };
 
@@ -224,32 +272,37 @@ export function createLibraryController(
   const init = async () => {
     if (initialized) return;
     initialized = true;
-    let saved: SavedLibrarySource | null;
+    const gen = generation;
+    let loaded: SavedLibrarySource | null;
     let infos: SongInfo[];
     try {
-      [saved, infos] = await Promise.all([deps.loadLibrarySource(), deps.loadSongInfos()]);
+      // Queued so that a folder switch started meanwhile saves after this read.
+      [loaded, infos] = await enqueue(() =>
+        Promise.all([deps.loadLibrarySource(), deps.loadSongInfos()]),
+      );
     } catch (error) {
       console.error('Failed to load the song library', error);
-      if (source !== null) return;
+      if (gen !== generation) return;
       update({ status: 'empty' });
       showNotice('loadFailed', []);
       return;
     }
-    if (source !== null) return;
-    if (saved === null) {
+    saved = loaded === null ? null : { source: loaded, songs: infos };
+    if (gen !== generation) return;
+    if (loaded === null) {
       update({ status: 'empty' });
       return;
     }
-    source = saved;
+    source = loaded;
     update({
       status: 'ready',
-      sourceKind: saved.kind,
-      folderName: saved.kind === 'folder' ? saved.handle.name : saved.name,
+      sourceKind: loaded.kind,
+      folderName: sourceName(loaded),
       songs: sortSongs(infos),
     });
-    if (saved.kind !== 'folder') return;
+    if (loaded.kind !== 'folder') return;
     try {
-      if (await deps.hasReadPermission(saved.handle)) void startScan();
+      if ((await deps.hasReadPermission(loaded.handle)) && gen === generation) void startScan();
     } catch (error) {
       console.error('Failed to read the song folder', error);
     }
@@ -272,11 +325,13 @@ export function createLibraryController(
       persistRequested = true;
       deps.requestPersistentStorage();
     }
-    let gen = generation;
-    if (mode === 'replace' || source?.kind !== 'stored') {
-      const folder = midiFiles[0]!.webkitRelativePath?.split('/')[0];
-      gen = await replaceSource({ kind: 'stored', name: folder || UNNAMED_FOLDER });
-    }
+    const folder = midiFiles[0]!.webkitRelativePath?.split('/')[0];
+    // Adding during a switch would land in the folder being saved, so it replaces instead.
+    const gen =
+      mode === 'replace' || switching || source?.kind !== 'stored'
+        ? await replaceSource({ kind: 'stored', name: folder || UNNAMED_FOLDER })
+        : generation;
+    if (gen === null) return;
     const cancelled = () => gen !== generation;
     if (cancelled()) return;
     const known = new Set(state.songs.map((s) => s.fileName));
@@ -306,25 +361,28 @@ export function createLibraryController(
 
   const refresh = async ({ prompt }: { prompt: boolean } = { prompt: true }) => {
     const current = source;
-    if (current?.kind !== 'folder' || scan) return;
+    if (current?.kind !== 'folder' || scan || switching) return;
     if (!(await ensurePermission(current.handle, prompt))) return;
     if (current === source) void startScan();
   };
 
   const rereadAll = async () => {
     const current = source;
-    if (current?.kind !== 'folder') return;
+    if (current?.kind !== 'folder' || switching) return;
+    // A folder switch bumps the generation when it starts, so this stops for it either way it ends.
+    const startGen = generation;
     if (!(await ensurePermission(current.handle, true))) return;
+    if (startGen !== generation) return;
     let names: string[];
     try {
       names = await deps.listMidiFileNames(current.handle);
     } catch (error) {
-      if (current !== source) return;
+      if (startGen !== generation) return;
       console.error('Failed to read the song folder', error);
       showNotice('folderUnavailable', [current.handle.name]);
       return;
     }
-    if (current !== source) return;
+    if (startGen !== generation) return;
     generation += 1;
     const gen = generation;
     const running = scan;
@@ -332,9 +390,12 @@ export function createLibraryController(
     await trackScan(
       (async () => {
         if (running) await running;
+        let cleared = false;
         try {
           await enqueue(async () => {
-            if (gen === generation) await deps.clearSongInfos();
+            if (gen !== generation) return;
+            await deps.clearSongInfos();
+            cleared = true;
           });
         } catch (error) {
           if (gen !== generation) return;
@@ -343,7 +404,11 @@ export function createLibraryController(
           showNotice('saveFailed', []);
           return;
         }
-        if (gen !== generation) return;
+        if (gen !== generation) {
+          // Match the cleared database, so a scan after a failed switch adds every song again.
+          if (cleared && current === source) update({ songs: [] });
+          return;
+        }
         update({ songs: [], progress: null });
         await runScan(current.handle, gen, names);
       })(),
@@ -366,6 +431,8 @@ export function createLibraryController(
         if (current.kind === 'folder' && !scanned) void startScan();
         return result.file;
       case 'missing':
+        // A finished switch keeps the generation, so the source is compared as well.
+        if (switching || current !== source) return null;
         await enqueue(async () => {
           if (gen === generation) await deps.deleteSongs([fileName]);
         });
