@@ -1,22 +1,5 @@
-import {
-  hasReadPermission,
-  listMidiFileNames,
-  pickFolder,
-  readFolderFile,
-  requestReadPermission,
-} from './folderAccess.ts';
 import { createLatestGate } from './latest.ts';
 import { importSongs, scanFolder } from './libraryScan.ts';
-import {
-  clearSongInfos,
-  deleteSongs,
-  loadLibrarySource,
-  loadSongInfos,
-  loadStoredSongData,
-  putSongInfo,
-  putStoredSong,
-  replaceLibrary,
-} from './libraryStore.ts';
 import type { SavedLibrarySource } from './libraryStore.ts';
 import { topLevelMidiFiles } from './midiFiles.ts';
 import type { SongInfo } from './songInfo.ts';
@@ -46,6 +29,23 @@ export interface LibraryActions {
   dismissNotice(): void;
 }
 
+export interface LibraryDeps {
+  pickFolder(): Promise<FileSystemDirectoryHandle | null>;
+  hasReadPermission(handle: FileSystemDirectoryHandle): Promise<boolean>;
+  requestReadPermission(handle: FileSystemDirectoryHandle): Promise<boolean>;
+  listMidiFileNames(handle: FileSystemDirectoryHandle): Promise<string[]>;
+  readFolderFile(handle: FileSystemDirectoryHandle, name: string): Promise<File>;
+  loadLibrarySource(): Promise<SavedLibrarySource | null>;
+  loadSongInfos(): Promise<SongInfo[]>;
+  replaceLibrary(source: SavedLibrarySource): Promise<void>;
+  putSongInfo(info: SongInfo): Promise<void>;
+  deleteSongs(fileNames: readonly string[]): Promise<void>;
+  clearSongInfos(): Promise<void>;
+  putStoredSong(info: SongInfo, data: ArrayBuffer): Promise<void>;
+  loadStoredSongData(fileName: string): Promise<ArrayBuffer | null>;
+  requestPersistentStorage(): void;
+}
+
 export const INITIAL_LIBRARY_STATE: LibraryState = {
   status: 'loading',
   sourceKind: null,
@@ -60,7 +60,10 @@ const UNNAMED_FOLDER = '選択した曲';
 type OpenResult =
   { kind: 'file'; file: File } | { kind: 'denied' } | { kind: 'missing' } | { kind: 'failed' };
 
-export function createLibraryController(onChange: (state: LibraryState) => void): {
+export function createLibraryController(
+  onChange: (state: LibraryState) => void,
+  deps: LibraryDeps,
+): {
   init(): Promise<void>;
   actions: LibraryActions;
 } {
@@ -116,7 +119,7 @@ export function createLibraryController(onChange: (state: LibraryState) => void)
       notice: null,
     });
     await enqueue(async () => {
-      if (gen === generation) await replaceLibrary(next);
+      if (gen === generation) await deps.replaceLibrary(next);
     });
     return gen;
   };
@@ -128,7 +131,7 @@ export function createLibraryController(onChange: (state: LibraryState) => void)
   ) => {
     const cancelled = () => gen !== generation;
     try {
-      const names = listed ?? (await listMidiFileNames(handle));
+      const names = listed ?? (await deps.listMidiFileNames(handle));
       if (cancelled()) return;
       const known = new Set(state.songs.map((s) => s.fileName));
       const total = names.filter((name) => !known.has(name)).length;
@@ -137,16 +140,16 @@ export function createLibraryController(onChange: (state: LibraryState) => void)
       const { failed } = await scanFolder({
         names,
         known,
-        readFile: async (name) => (await readFolderFile(handle, name)).arrayBuffer(),
+        readFile: async (name) => (await deps.readFolderFile(handle, name)).arrayBuffer(),
         onRemoved: async (removed) => {
           await enqueue(async () => {
-            if (!cancelled()) await deleteSongs(removed);
+            if (!cancelled()) await deps.deleteSongs(removed);
           });
           if (!cancelled()) removeSongs(removed);
         },
         onAdded: async (info) => {
           await enqueue(async () => {
-            if (!cancelled()) await putSongInfo(info);
+            if (!cancelled()) await deps.putSongInfo(info);
           });
           if (cancelled()) return;
           done += 1;
@@ -181,16 +184,17 @@ export function createLibraryController(onChange: (state: LibraryState) => void)
   };
 
   const ensurePermission = async (handle: FileSystemDirectoryHandle, prompt: boolean) =>
-    (await hasReadPermission(handle)) || (prompt && (await requestReadPermission(handle)));
+    (await deps.hasReadPermission(handle)) ||
+    (prompt && (await deps.requestReadPermission(handle)));
 
   const readSong = async (current: SavedLibrarySource, fileName: string): Promise<OpenResult> => {
     if (current.kind === 'stored') {
-      const data = await loadStoredSongData(fileName);
+      const data = await deps.loadStoredSongData(fileName);
       return data ? { kind: 'file', file: new File([data], fileName) } : { kind: 'missing' };
     }
     if (!(await ensurePermission(current.handle, true))) return { kind: 'denied' };
     try {
-      return { kind: 'file', file: await readFolderFile(current.handle, fileName) };
+      return { kind: 'file', file: await deps.readFolderFile(current.handle, fileName) };
     } catch (error) {
       if (error instanceof DOMException && error.name === 'NotFoundError') {
         return { kind: 'missing' };
@@ -203,7 +207,7 @@ export function createLibraryController(onChange: (state: LibraryState) => void)
     if (initialized) return;
     initialized = true;
     try {
-      const [saved, infos] = await Promise.all([loadLibrarySource(), loadSongInfos()]);
+      const [saved, infos] = await Promise.all([deps.loadLibrarySource(), deps.loadSongInfos()]);
       if (source !== null) return;
       if (saved === null) {
         update({ status: 'empty' });
@@ -216,7 +220,7 @@ export function createLibraryController(onChange: (state: LibraryState) => void)
         folderName: saved.kind === 'folder' ? saved.handle.name : saved.name,
         songs: sortSongs(infos),
       });
-      if (saved.kind === 'folder' && (await hasReadPermission(saved.handle))) void startScan();
+      if (saved.kind === 'folder' && (await deps.hasReadPermission(saved.handle))) void startScan();
     } catch (error) {
       if (source === null) update({ status: 'empty' });
       console.error('Failed to load the song library', error);
@@ -224,7 +228,7 @@ export function createLibraryController(onChange: (state: LibraryState) => void)
   };
 
   const chooseFolder = async () => {
-    const handle = await pickFolder();
+    const handle = await deps.pickFolder();
     if (handle === null) return;
     const gen = await replaceSource({ kind: 'folder', handle });
     if (gen === generation) void startScan();
@@ -238,7 +242,7 @@ export function createLibraryController(onChange: (state: LibraryState) => void)
     }
     if (!persistRequested) {
       persistRequested = true;
-      void navigator.storage?.persist?.().catch(() => {});
+      deps.requestPersistentStorage();
     }
     let gen = generation;
     if (mode === 'replace' || source?.kind !== 'stored') {
@@ -256,7 +260,7 @@ export function createLibraryController(onChange: (state: LibraryState) => void)
       known,
       save: (info, data) =>
         enqueue(async () => {
-          if (!cancelled()) await putStoredSong(info, data);
+          if (!cancelled()) await deps.putStoredSong(info, data);
         }),
       onAdded: (info) => {
         if (cancelled()) return;
@@ -283,7 +287,7 @@ export function createLibraryController(onChange: (state: LibraryState) => void)
     const current = source;
     if (current?.kind !== 'folder') return;
     if (!(await ensurePermission(current.handle, true))) return;
-    const names = await listMidiFileNames(current.handle);
+    const names = await deps.listMidiFileNames(current.handle);
     if (current !== source) return;
     generation += 1;
     const gen = generation;
@@ -293,7 +297,7 @@ export function createLibraryController(onChange: (state: LibraryState) => void)
       (async () => {
         if (running) await running;
         await enqueue(async () => {
-          if (gen === generation) await clearSongInfos();
+          if (gen === generation) await deps.clearSongInfos();
         });
         if (gen !== generation) return;
         update({ songs: [], progress: null });
@@ -319,7 +323,7 @@ export function createLibraryController(onChange: (state: LibraryState) => void)
         return result.file;
       case 'missing':
         await enqueue(async () => {
-          if (gen === generation) await deleteSongs([fileName]);
+          if (gen === generation) await deps.deleteSongs([fileName]);
         });
         if (gen !== generation) return null;
         removeSongs([fileName]);
