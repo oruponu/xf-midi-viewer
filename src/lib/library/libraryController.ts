@@ -7,7 +7,16 @@ import { sortSongs } from './songSearch.ts';
 
 export interface LibraryNotice {
   id: number;
-  kind: 'readFailed' | 'quotaExceeded' | 'missing' | 'noSongs';
+  kind:
+    | 'readFailed'
+    | 'quotaExceeded'
+    | 'missing'
+    | 'noSongs'
+    | 'loadFailed'
+    | 'switchFailed'
+    | 'folderUnavailable'
+    | 'saveFailed'
+    | 'failed';
   fileNames: string[];
 }
 
