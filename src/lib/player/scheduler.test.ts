@@ -785,6 +785,18 @@ describe('MidiScheduler key shift', () => {
 });
 
 describe('MidiScheduler key shift map', () => {
+  test('setSequence() with a key shift map sends the transposed messages from the first play', () => {
+    const { scheduler, out } = setup([], 1);
+    scheduler.setSequence(makeSequence([msg(0, [0x90, 60, 100]), msg(0.01, [0x80, 60, 0])], 1), [
+      { tick: 0, semitones: -2 },
+    ]);
+    scheduler.play();
+    expect(playbackOnly(out.sent).map((m) => m.data)).toEqual([
+      [0x90, 58, 100],
+      [0x80, 58, 0],
+    ]);
+  });
+
   test('setKeyShiftMap() sends the transposed messages and ignores the manual key shift', () => {
     const { scheduler, out } = setup([msg(0, [0x90, 60, 100]), msg(0.01, [0x80, 60, 0])], 1);
     scheduler.setKeyShift(3);
