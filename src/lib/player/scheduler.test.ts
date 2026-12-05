@@ -96,6 +96,7 @@ class FakeClock {
   now = 1000;
   private nextHandle = 1;
   private readonly intervals = new Map<number, { fn: () => void; ms: number; due: number }>();
+  readonly disposedWithActive: number[] = [];
 
   readonly timers: Timers = {
     setInterval: (fn, ms) => {
@@ -106,6 +107,9 @@ class FakeClock {
     },
     clearInterval: (handle) => {
       this.intervals.delete(handle);
+    },
+    dispose: () => {
+      this.disposedWithActive.push(this.intervals.size);
     },
   };
 
@@ -464,6 +468,27 @@ describe('MidiScheduler playback', () => {
     clock.advance(1000);
 
     expect(out.sent.length).toBe(before + 32);
+  });
+
+  test('dispose() disposes the timers after stopping the interval', () => {
+    const { clock, scheduler } = setup([msg(0, [0xc0, 1])], 10);
+    scheduler.play();
+    clock.advance(100);
+
+    scheduler.dispose();
+
+    expect(clock.disposedWithActive).toEqual([0]);
+  });
+
+  test('plays again after dispose()', () => {
+    const { clock, scheduler } = setup([msg(0, [0xc0, 1])], 10);
+    scheduler.play();
+    scheduler.dispose();
+
+    scheduler.play();
+
+    expect(scheduler.getState().isPlaying).toBe(true);
+    expect(clock.activeTimerCount()).toBe(1);
   });
 
   test('sendReset() sends GM and XG System On to the current output', () => {

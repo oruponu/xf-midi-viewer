@@ -222,6 +222,7 @@ class FakeTimers implements Timers {
   clearInterval = (handle: TimerHandle): void => {
     this.intervals.delete(handle);
   };
+  dispose = (): void => {};
 
   get activeCount(): number {
     return this.intervals.size;
