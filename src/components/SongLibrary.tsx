@@ -168,7 +168,7 @@ function NoticeMessage({ notice }: { notice: LibraryNotice }) {
     case 'quotaExceeded':
       return <>保存できる容量が足りないため、取り込みを途中で止めました。</>;
     case 'missing':
-      return <>「{notice.fileNames[0]}」が見つかりませんでした。一覧から外しました。</>;
+      return <>「{notice.fileNames[0]}」が見つかりませんでした。一覧から削除しました。</>;
     case 'noSongs':
       return <>選択したフォルダの直下に MIDI ファイルがありませんでした。</>;
     case 'loadFailed':
