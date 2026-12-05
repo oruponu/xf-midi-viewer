@@ -79,6 +79,7 @@ export type TimerHandle = number;
 export interface Timers {
   setInterval(fn: () => void, ms: number): TimerHandle;
   clearInterval(handle: TimerHandle): void;
+  dispose(): void;
 }
 
 export interface SchedulerState {
@@ -127,6 +128,7 @@ export type ControlledScheduler = PlaybackScheduler &
 export const windowTimers: Timers = {
   setInterval: (fn, ms) => window.setInterval(fn, ms),
   clearInterval: (handle) => window.clearInterval(handle),
+  dispose: () => {},
 };
 
 const INITIAL_STATE: SchedulerState = {

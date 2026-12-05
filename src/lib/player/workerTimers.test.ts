@@ -40,6 +40,8 @@ class FakeTimers implements Timers {
     this.active.delete(handle);
   }
 
+  dispose(): void {}
+
   fire(): void {
     for (const { fn } of [...this.active.values()]) fn();
   }
@@ -187,5 +189,77 @@ describe('createWorkerTimers', () => {
     timers.clearInterval(handle);
     expect(calls).toBe(1);
     expect(fallback.active.size).toBe(1);
+  });
+
+  test('dispose() terminates the worker and detaches its handlers', () => {
+    const { workers, timers } = setup();
+    timers.setInterval(() => {}, 10);
+    timers.dispose();
+    const worker = workers[0]!;
+    expect(worker.terminated).toBe(true);
+    expect(worker.onmessage).toBeNull();
+    expect(worker.onerror).toBeNull();
+  });
+
+  test('dispose() before the first tick also clears the fallback timers', () => {
+    const { fallback, timers } = setup();
+    timers.setInterval(() => {}, 10);
+    timers.dispose();
+    expect(fallback.active.size).toBe(0);
+  });
+
+  test('ignores ticks from the old worker after dispose()', () => {
+    const { workers, timers } = setup();
+    let calls = 0;
+    const handle = timers.setInterval(() => (calls += 1), 10);
+    workers[0]!.tick(handle);
+    timers.dispose();
+    workers[0]!.tick(handle);
+    expect(calls).toBe(1);
+  });
+
+  test('starts a new worker on the next interval after dispose()', () => {
+    const { workers, fallback, timers } = setup();
+    let oldCalls = 0;
+    const oldHandle = timers.setInterval(() => (oldCalls += 1), 10);
+    workers[0]!.tick(oldHandle);
+    timers.dispose();
+
+    let calls = 0;
+    const handle = timers.setInterval(() => (calls += 1), 20);
+
+    expect(workers).toHaveLength(2);
+    expect(workers[1]!.commands).toEqual([{ type: 'set', id: handle, ms: 20 }]);
+    fallback.fire();
+    expect(calls).toBe(1);
+
+    workers[1]!.tick(handle);
+    expect(calls).toBe(2);
+    expect(fallback.active.size).toBe(0);
+    workers[1]!.tick(oldHandle);
+    expect(oldCalls).toBe(1);
+  });
+
+  test('keeps using the fallback timers after dispose() once the worker has failed', () => {
+    const { workers, fallback, timers } = setup();
+    timers.setInterval(() => {}, 10);
+    workers[0]!.fail();
+    timers.dispose();
+    expect(fallback.active.size).toBe(0);
+
+    timers.setInterval(() => {}, 10);
+
+    expect(workers).toHaveLength(1);
+    expect(fallback.active.size).toBe(1);
+  });
+
+  test('dispose() does nothing before any interval and when called twice', () => {
+    const { workers, fallback, timers } = setup();
+    timers.dispose();
+    timers.setInterval(() => {}, 10);
+    timers.dispose();
+    timers.dispose();
+    expect(workers).toHaveLength(1);
+    expect(fallback.active.size).toBe(0);
   });
 });

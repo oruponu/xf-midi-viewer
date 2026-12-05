@@ -107,6 +107,7 @@ class FakeClock {
     clearInterval: (handle) => {
       this.intervals.delete(handle);
     },
+    dispose: () => {},
   };
 
   activeTimerCount(): number {

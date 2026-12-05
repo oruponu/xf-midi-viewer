@@ -23,13 +23,16 @@ export function createWorkerTimers(createWorker: () => TimerWorkerLike, fallback
   let ticking = false;
   let nextId = 1;
 
+  const terminateWorker = () => {
+    if (!worker) return;
+    worker.onmessage = null;
+    worker.onerror = null;
+    worker.terminate();
+    worker = null;
+  };
+
   const switchToFallback = () => {
-    if (worker) {
-      worker.onmessage = null;
-      worker.onerror = null;
-      worker.terminate();
-      worker = null;
-    }
+    terminateWorker();
     failed = true;
     for (const interval of intervals.values()) {
       if (interval.fallbackHandle === null) {
@@ -80,6 +83,14 @@ export function createWorkerTimers(createWorker: () => TimerWorkerLike, fallback
       intervals.delete(handle);
       if (interval.fallbackHandle !== null) fallback.clearInterval(interval.fallbackHandle);
       worker?.postMessage({ type: 'clear', id: handle });
+    },
+    dispose() {
+      for (const interval of intervals.values()) {
+        if (interval.fallbackHandle !== null) fallback.clearInterval(interval.fallbackHandle);
+      }
+      intervals.clear();
+      terminateWorker();
+      ticking = false;
     },
   };
 }
