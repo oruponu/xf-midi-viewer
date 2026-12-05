@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
-import type { ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { usePlaybackPosition } from '../hooks/usePlaybackPosition.ts';
 import { centeredScrollTop, PANEL_INSET_CHANGE_EVENT } from '../lib/layout/panelCover.ts';
 import type { PlaybackScheduler } from '../lib/player/scheduler.ts';
@@ -33,14 +33,45 @@ import { ErrorBoundary } from './ErrorBoundary.tsx';
 import { KaraokeView } from './KaraokeView.tsx';
 import { LeadSheet } from './LeadSheet.tsx';
 
+type ScoreViewComponent = typeof import('./ScoreView.tsx').ScoreView;
+
+let ScoreView: ScoreViewComponent | null = null;
+let scoreViewLoading: Promise<void> | null = null;
+
 // VexFlow and its Bravura font are large, and phones never show the score, so they load on demand.
 // The score measures Bravura glyphs on its first render, so the font must be ready first.
-const ScoreView = lazy(() =>
-  import('./ScoreView.tsx').then(async (module) => {
+function loadScoreView(): Promise<void> {
+  scoreViewLoading ??= import('./ScoreView.tsx').then(async (module) => {
     await document.fonts.load('30px Bravura');
-    return { default: module.ScoreView };
-  }),
-);
+    ScoreView = module.ScoreView;
+  });
+  return scoreViewLoading;
+}
+
+// Not lazy(): React renders a resolved lazy() as an interruptible Suspense retry, and the 33ms
+// playback position updates keep interrupting the score's slower first render. A state update
+// renders in one go.
+function ScorePanel(props: ComponentProps<ScoreViewComponent>) {
+  const [loaded, setLoaded] = useState(ScoreView !== null);
+  const [failure, setFailure] = useState<{ error: unknown } | null>(null);
+  useEffect(() => {
+    if (loaded) return;
+    let active = true;
+    loadScoreView().then(
+      () => {
+        if (active) setLoaded(true);
+      },
+      (error: unknown) => {
+        if (active) setFailure({ error });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [loaded]);
+  if (failure) throw failure.error;
+  return loaded && ScoreView && <ScoreView {...props} />;
+}
 
 const NO_CHANNELS: readonly number[] = [];
 
@@ -102,22 +133,20 @@ function ActiveView({
   // The score needs only the notes, so it does not depend on the song carrying XF data.
   if (activeTab === 'score') {
     return (
-      <Suspense fallback={null}>
-        <ScoreView
-          sequence={sequence}
-          timing={timing}
-          parts={song.channelParts}
-          rehearsals={rehearsals}
-          keyShifts={keyShifts}
-          scheduler={scheduler}
-          title={file ? songHeading(data, file.name).title : ''}
-          paged={scorePaged}
-          syllables={parsedKaraoke.syllables}
-          melodyChannels={data.karaoke.header?.melodyChannels ?? NO_CHANNELS}
-          chords={chords}
-          chordDegrees={chordDegrees}
-        />
-      </Suspense>
+      <ScorePanel
+        sequence={sequence}
+        timing={timing}
+        parts={song.channelParts}
+        rehearsals={rehearsals}
+        keyShifts={keyShifts}
+        scheduler={scheduler}
+        title={file ? songHeading(data, file.name).title : ''}
+        paged={scorePaged}
+        syllables={parsedKaraoke.syllables}
+        melodyChannels={data.karaoke.header?.melodyChannels ?? NO_CHANNELS}
+        chords={chords}
+        chordDegrees={chordDegrees}
+      />
     );
   }
   const hasKaraoke = data.karaoke.header !== null || data.karaoke.events.length > 0;
