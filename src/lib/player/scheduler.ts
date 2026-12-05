@@ -313,6 +313,7 @@ export class MidiScheduler {
 
   dispose(): void {
     this.stopInternal(false);
+    this.timers.dispose();
   }
 
   private setChannelMasks(muted: number, solo: number): void {
