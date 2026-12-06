@@ -12,7 +12,7 @@ export interface ScanFolderOptions {
 
 export interface ImportSongsOptions {
   files: readonly File[];
-  known: ReadonlySet<string>;
+  known: ReadonlyMap<string, number | undefined>;
   save: (info: SongInfo, data: ArrayBuffer) => Promise<void>;
   onAdded: (info: SongInfo) => void;
   isCancelled: () => boolean;
@@ -22,6 +22,7 @@ export interface ImportResult {
   added: number;
   failed: string[];
   quotaExceeded: boolean;
+  skipped: string[];
 }
 
 export async function scanFolder(options: ScanFolderOptions): Promise<{ failed: string[] }> {
@@ -49,10 +50,14 @@ export async function scanFolder(options: ScanFolderOptions): Promise<{ failed: 
 
 export async function importSongs(options: ImportSongsOptions): Promise<ImportResult> {
   const { files, known, save, onAdded, isCancelled } = options;
-  const seen = new Set(known);
-  const result: ImportResult = { added: 0, failed: [], quotaExceeded: false };
+  const seen = new Set(known.keys());
+  const result: ImportResult = { added: 0, failed: [], quotaExceeded: false, skipped: [] };
   for (const file of files) {
-    if (seen.has(file.name)) continue;
+    if (seen.has(file.name)) {
+      const size = known.get(file.name);
+      if (size !== undefined && size !== file.size) result.skipped.push(file.name);
+      continue;
+    }
     seen.add(file.name);
     if (isCancelled()) break;
     let data: ArrayBuffer;

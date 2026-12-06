@@ -36,7 +36,7 @@ export interface SongState {
 export const INITIAL_SONG_STATE: SongState = { current: null, pending: null, failure: null };
 
 export interface SongLoader {
-  load(source: SongSource, beforeSwap?: () => void): Promise<void>;
+  load(source: SongSource, beforeSwap?: () => void): Promise<LoadedSong | null>;
 }
 
 type ReadResult =
@@ -53,7 +53,7 @@ export function createSongLoader(
     state = next;
     onChange(next);
   };
-  const load = async (source: SongSource, beforeSwap?: () => void): Promise<void> => {
+  const load = async (source: SongSource, beforeSwap?: () => void): Promise<LoadedSong | null> => {
     latest += 1;
     const token = latest;
     const file: FileSummary = {
@@ -71,10 +71,10 @@ export function createSongLoader(
       });
     };
     const result = await readSong(source);
-    if (token !== latest) return;
+    if (token !== latest) return null;
     if (!result.ok) {
       fail(result.reason, result.detail);
-      return;
+      return null;
     }
     // Stop the previous song before the slow build, which blocks the scheduler.
     beforeSwap?.();
@@ -83,9 +83,11 @@ export function createSongLoader(
       song = build(result.smf);
     } catch (error) {
       fail('broken', errorMessage(error));
-      return;
+      return null;
     }
-    update({ current: { file, song }, pending: null, failure: null });
+    const loaded: LoadedSong = { file, song };
+    update({ current: loaded, pending: null, failure: null });
+    return loaded;
   };
   return { load };
 }

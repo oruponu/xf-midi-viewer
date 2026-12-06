@@ -73,13 +73,15 @@ function isLibrarySource(value: unknown): value is SavedLibrarySource {
   );
 }
 
-function isSongInfo(value: unknown): value is SongInfo {
+export function isSongInfo(value: unknown): value is SongInfo {
   if (typeof value !== 'object' || value === null) return false;
   const candidate = value as Record<string, unknown>;
   const optional = ['titleReading', 'performer', 'performerReading', 'vocalType', 'year'];
+  const numeric = ['version', 'size'];
   return (
     typeof candidate.fileName === 'string' &&
     typeof candidate.title === 'string' &&
-    optional.every((key) => candidate[key] === undefined || typeof candidate[key] === 'string')
+    optional.every((key) => candidate[key] === undefined || typeof candidate[key] === 'string') &&
+    numeric.every((key) => candidate[key] === undefined || typeof candidate[key] === 'number')
   );
 }

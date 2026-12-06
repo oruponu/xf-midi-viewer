@@ -21,6 +21,7 @@ import { useSongLoader } from './hooks/useSongLoader.ts';
 import { useTheme } from './hooks/useTheme.ts';
 import { useWakeLock } from './hooks/useWakeLock.ts';
 import { MIDI_EXTENSIONS } from './lib/library/midiFiles.ts';
+import { songInfoFromXf } from './lib/library/songInfo.ts';
 import type { PlaybackScheduler } from './lib/player/scheduler.ts';
 import { buildFixedKeyShifts } from './lib/smf/fixedKey.ts';
 import type { KeyShiftChange } from './lib/smf/fixedKey.ts';
@@ -96,23 +97,26 @@ function App() {
   }, [songTitle]);
 
   const openFile = useCallback(
-    (f: File) => {
-      void loadFile(f, () => {
+    (f: File) =>
+      loadFile(f, () => {
         stop();
         scheduler.sendReset();
-      });
-    },
+      }),
     [scheduler, stop, loadFile],
   );
 
-  const { openSong } = library;
+  const { openSong, updateOpenedSong } = library;
   const openLibrarySong = useCallback(
     async (fileName: string): Promise<boolean> => {
       const f = await openSong(fileName);
-      if (f) openFile(f);
-      return f !== null;
+      if (f === null) return false;
+      void openFile(f).then((loaded) => {
+        if (loaded === null) return;
+        updateOpenedSong(f, songInfoFromXf(loaded.song.xf, loaded.file.name, loaded.file.size));
+      });
+      return true;
     },
-    [openSong, openFile],
+    [openSong, openFile, updateOpenedSong],
   );
 
   const { refresh: refreshLibrary } = library;
@@ -132,7 +136,7 @@ function App() {
     const f = e.target.files?.[0];
     e.target.value = '';
     if (!f) return;
-    openFile(f);
+    void openFile(f);
   };
 
   useEffect(() => {
@@ -158,7 +162,7 @@ function App() {
       setIsDragging(false);
       const f = e.dataTransfer?.files?.[0];
       if (!f) return;
-      openFile(f);
+      void openFile(f);
     };
 
     document.addEventListener('dragenter', onDragEnter);

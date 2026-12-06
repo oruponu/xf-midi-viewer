@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { readSongInfo, songInfoFromXf } from './songInfo.ts';
+import { isSongInfoOutdated, readSongInfo, sameSongInfo, songInfoFromXf } from './songInfo.ts';
 import type { XfData, XfInfoHeaderCommon, XfInfoHeaderLanguageSpecific } from '../xf/types.ts';
 
 const makeXf = (
@@ -37,7 +37,7 @@ describe('songInfoFromXf', () => {
       { date: '2018/04/10', vocalType: 'm1', performer: 'Taro Yamada' },
     );
 
-    expect(songInfoFromXf(xf, '帰り道の歌.mid')).toEqual({
+    expect(songInfoFromXf(xf, '帰り道の歌.mid', 4096)).toEqual({
       fileName: '帰り道の歌.mid',
       title: '帰り道の歌',
       titleReading: 'かえりみちのうた',
@@ -45,23 +45,60 @@ describe('songInfoFromXf', () => {
       performerReading: 'やまだたろう',
       vocalType: 'm1',
       year: '2018',
+      version: 1,
+      size: 4096,
     });
   });
 
   test('falls back to the file name without XF info', () => {
-    expect(songInfoFromXf(makeXf(), 'Etude.MID')).toEqual({
+    expect(songInfoFromXf(makeXf(), 'Etude.MID', 4096)).toEqual({
       fileName: 'Etude.MID',
       title: 'Etude',
+      version: 1,
+      size: 4096,
     });
   });
 });
 
 describe('readSongInfo', () => {
   test('reads an SMF without XF info', () => {
-    expect(readSongInfo(smfBytes(), 'a.mid')).toEqual({ fileName: 'a.mid', title: 'a' });
+    expect(readSongInfo(smfBytes(), 'a.mid')).toEqual({
+      fileName: 'a.mid',
+      title: 'a',
+      version: 1,
+      size: 26,
+    });
   });
 
   test('falls back to the file name for a broken file', () => {
-    expect(readSongInfo(brokenBytes(), 'x.mid')).toEqual({ fileName: 'x.mid', title: 'x' });
+    expect(readSongInfo(brokenBytes(), 'x.mid')).toEqual({
+      fileName: 'x.mid',
+      title: 'x',
+      version: 1,
+      size: 3,
+    });
+  });
+});
+
+describe('isSongInfoOutdated', () => {
+  test('treats a song without a version as the first version', () => {
+    expect(isSongInfoOutdated({ fileName: 'a.mid', title: 'a' })).toBe(false);
+  });
+
+  test('detects an older version', () => {
+    expect(isSongInfoOutdated({ fileName: 'a.mid', title: 'a', version: 0 })).toBe(true);
+  });
+});
+
+describe('sameSongInfo', () => {
+  const base = { fileName: 'a.mid', title: 'a', version: 1, size: 26 };
+
+  test('matches equal infos', () => {
+    expect(sameSongInfo(base, { ...base })).toBe(true);
+  });
+
+  test('differs by size or a missing reading', () => {
+    expect(sameSongInfo(base, { ...base, size: 27 })).toBe(false);
+    expect(sameSongInfo(base, { ...base, titleReading: 'えー' })).toBe(false);
   });
 });

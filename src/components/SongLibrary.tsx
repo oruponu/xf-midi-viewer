@@ -153,20 +153,32 @@ export function SongLibraryNotice({ library }: { library: Library }) {
   );
 }
 
+function NamedSongs({ prefix, fileNames }: { prefix: string; fileNames: string[] }) {
+  const names = fileNames.slice(0, NOTICE_NAME_LIMIT).join('、');
+  const more = fileNames.length > NOTICE_NAME_LIMIT ? ' ほか' : '';
+  return (
+    <>
+      {prefix}（{fileNames.length} 曲）: {names}
+      {more}
+    </>
+  );
+}
+
 function NoticeMessage({ notice }: { notice: LibraryNotice }) {
   switch (notice.kind) {
-    case 'readFailed': {
-      const names = notice.fileNames.slice(0, NOTICE_NAME_LIMIT).join('、');
-      const more = notice.fileNames.length > NOTICE_NAME_LIMIT ? ' ほか' : '';
+    case 'readFailed':
+      return <NamedSongs prefix="読み込めなかった曲があります" fileNames={notice.fileNames} />;
+    case 'duplicateSkipped':
       return (
-        <>
-          読み込めなかった曲があります（{notice.fileNames.length} 曲）: {names}
-          {more}
-        </>
+        <NamedSongs
+          prefix="同じ名前の曲がすでにあるため、追加しなかった曲があります"
+          fileNames={notice.fileNames}
+        />
       );
-    }
     case 'quotaExceeded':
       return <>保存できる容量が足りないため、取り込みを途中で止めました。</>;
+    case 'outdated':
+      return <>一覧の曲の情報が古い可能性があります。設定の「全曲を読み直す」で最新にできます。</>;
     case 'missing':
       return <>「{notice.fileNames[0]}」が見つかりませんでした。一覧から削除しました。</>;
     case 'noSongs':
