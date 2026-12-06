@@ -343,4 +343,38 @@ describe('createSongLoader', () => {
       ['b.mid', null, null],
     ]);
   });
+
+  test('resolves with the loaded song', async () => {
+    const { states, loader } = record();
+    const a = controlledSource('a.mid');
+
+    const done = loader.load(a.source);
+    a.resolve(smfBytes());
+
+    expect(await done).toBe(states.at(-1)!.current);
+  });
+
+  test('resolves with null when the load fails', async () => {
+    const { loader } = record();
+    const a = controlledSource('a.mid');
+
+    const done = loader.load(a.source);
+    a.resolve(brokenBytes());
+
+    expect(await done).toBeNull();
+  });
+
+  test('resolves with null for a load overtaken by a newer one', async () => {
+    const { loader } = record();
+    const a = controlledSource('a.mid');
+    const b = controlledSource('b.mid');
+
+    const first = loader.load(a.source);
+    const second = loader.load(b.source);
+    b.resolve(smfBytes());
+    a.resolve(smfBytes());
+
+    expect(await first).toBeNull();
+    expect((await second)?.file.name).toBe('b.mid');
+  });
 });
