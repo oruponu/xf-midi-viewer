@@ -177,6 +177,8 @@ function NoticeMessage({ notice }: { notice: LibraryNotice }) {
       );
     case 'quotaExceeded':
       return <>保存できる容量が足りないため、取り込みを途中で止めました。</>;
+    case 'outdated':
+      return <>一覧の曲の情報が古い可能性があります。設定の「全曲を読み直す」で最新にできます。</>;
     case 'missing':
       return <>「{notice.fileNames[0]}」が見つかりませんでした。一覧から削除しました。</>;
     case 'noSongs':

@@ -12,6 +12,7 @@ export interface LibraryNotice {
     | 'readFailed'
     | 'quotaExceeded'
     | 'duplicateSkipped'
+    | 'outdated'
     | 'missing'
     | 'noSongs'
     | 'loadFailed'
