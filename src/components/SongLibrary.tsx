@@ -153,18 +153,21 @@ export function SongLibraryNotice({ library }: { library: Library }) {
   );
 }
 
+function NamedSongs({ prefix, fileNames }: { prefix: string; fileNames: string[] }) {
+  const names = fileNames.slice(0, NOTICE_NAME_LIMIT).join('、');
+  const more = fileNames.length > NOTICE_NAME_LIMIT ? ' ほか' : '';
+  return (
+    <>
+      {prefix}（{fileNames.length} 曲）: {names}
+      {more}
+    </>
+  );
+}
+
 function NoticeMessage({ notice }: { notice: LibraryNotice }) {
   switch (notice.kind) {
-    case 'readFailed': {
-      const names = notice.fileNames.slice(0, NOTICE_NAME_LIMIT).join('、');
-      const more = notice.fileNames.length > NOTICE_NAME_LIMIT ? ' ほか' : '';
-      return (
-        <>
-          読み込めなかった曲があります（{notice.fileNames.length} 曲）: {names}
-          {more}
-        </>
-      );
-    }
+    case 'readFailed':
+      return <NamedSongs prefix="読み込めなかった曲があります" fileNames={notice.fileNames} />;
     case 'quotaExceeded':
       return <>保存できる容量が足りないため、取り込みを途中で止めました。</>;
     case 'missing':
