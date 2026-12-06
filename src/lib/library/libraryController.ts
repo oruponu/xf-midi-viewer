@@ -2,6 +2,7 @@ import { createLatestGate } from './latest.ts';
 import { importSongs, scanFolder } from './libraryScan.ts';
 import type { SavedLibrarySource } from './libraryStore.ts';
 import { topLevelMidiFiles } from './midiFiles.ts';
+import { isSongInfoOutdated, readSongInfo } from './songInfo.ts';
 import type { SongInfo } from './songInfo.ts';
 import { sortSongs } from './songSearch.ts';
 
@@ -104,6 +105,12 @@ export function createLibraryController(
     update({
       songs: sortSongs([...state.songs.filter((s) => s.fileName !== info.fileName), info]),
     });
+  const replaceSong = (info: SongInfo) => {
+    if (!state.songs.some((s) => s.fileName === info.fileName)) return;
+    update({
+      songs: sortSongs(state.songs.map((s) => (s.fileName === info.fileName ? info : s))),
+    });
+  };
   const removeSongs = (fileNames: readonly string[]) => {
     const removed = new Set(fileNames);
     update({ songs: state.songs.filter((s) => !removed.has(s.fileName)) });
@@ -250,6 +257,41 @@ export function createLibraryController(
     return trackScan(runScan(source.handle, generation, undefined));
   };
 
+  const recomputeStoredSongs = async (
+    current: SavedLibrarySource,
+    gen: number,
+    infos: readonly SongInfo[],
+  ) => {
+    const stale = () => gen !== generation || current !== source;
+    const listed = (fileName: string) => state.songs.some((s) => s.fileName === fileName);
+    for (const target of infos.filter((s) => isSongInfoOutdated(s) || s.size === undefined)) {
+      if (stale()) return;
+      let data: ArrayBuffer | null;
+      try {
+        data = await deps.loadStoredSongData(target.fileName);
+      } catch (error) {
+        console.error('Failed to read a stored song', error);
+        continue;
+      }
+      if (data === null) continue;
+      const info = readSongInfo(data, target.fileName);
+      let written = false;
+      try {
+        await enqueue(async () => {
+          if (stale() || !listed(info.fileName)) return;
+          await deps.putSongInfo(info);
+          written = true;
+        });
+      } catch (error) {
+        if (stale()) return;
+        console.error('Failed to save the song library', error);
+        showNotice('saveFailed', []);
+        return;
+      }
+      if (written && !stale()) replaceSong(info);
+    }
+  };
+
   const ensurePermission = async (handle: FileSystemDirectoryHandle, prompt: boolean) =>
     (await deps.hasReadPermission(handle)) ||
     (prompt && (await deps.requestReadPermission(handle)));
@@ -301,7 +343,10 @@ export function createLibraryController(
       folderName: sourceName(loaded),
       songs: sortSongs(infos),
     });
-    if (loaded.kind !== 'folder') return;
+    if (loaded.kind === 'stored') {
+      report(recomputeStoredSongs(loaded, gen, infos));
+      return;
+    }
     try {
       if ((await deps.hasReadPermission(loaded.handle)) && gen === generation) void startScan();
     } catch (error) {
