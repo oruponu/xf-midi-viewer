@@ -208,6 +208,31 @@ function makeTuplets(items: readonly ScoreItem[], notes: readonly StaveNote[]): 
   return tuplets;
 }
 
+// generateBeams drops only one rest at each end of a group, so a beam can still start or end on a
+// rest. Triplets are then bracketed again as generateBeams does.
+function trimBeamRests(beams: readonly Beam[], tuplets: readonly Tuplet[]): Beam[] {
+  const out: Beam[] = [];
+  let trimmed = false;
+  for (const beam of beams) {
+    const notes = beam.getNotes();
+    let from = 0;
+    let to = notes.length;
+    while (from < to && notes[from]!.isRest()) from += 1;
+    while (to > from && notes[to - 1]!.isRest()) to -= 1;
+    if (from === 0 && to === notes.length) {
+      out.push(beam);
+      continue;
+    }
+    trimmed = true;
+    for (const n of notes) n.setBeam(undefined as unknown as Beam);
+    if (to - from >= 2) out.push(new Beam(notes.slice(from, to)));
+  }
+  if (trimmed) {
+    for (const t of tuplets) t.setBracketed(t.getNotes().some((n) => !n.hasBeam()));
+  }
+  return out;
+}
+
 // A triplet whose beam also carries notes outside it gets a bracket to show where it ends.
 function bracketSharedBeams(tuplets: readonly Tuplet[], beams: readonly Beam[]): void {
   for (const tuplet of tuplets) {
@@ -283,7 +308,7 @@ export function drawStaffPlaceholder(
   if (model.staves[si + 1]?.continuation) connectGrandStaff(ctx, stave, bi, width, false);
 }
 
-function buildLayers(model: ScoreModel, bi: number, staff: ScoreStaff) {
+export function buildLayers(model: ScoreModel, bi: number, staff: ScoreStaff) {
   const bar = model.bars[bi]!;
   return cellLayers(staff, bi).map(({ items, drumVoice }) => {
     const notes = makeNotes(items, staff, bar.keySharps, drumVoice);
@@ -295,12 +320,15 @@ function buildLayers(model: ScoreModel, bi: number, staff: ScoreStaff) {
     if (staff.kind === 'pitched') Accidental.applyAccidentals([voice], keySpecOf(bar.keySharps));
     const groups = beamGroups(bar, items);
     // Beams must exist before the voice is drawn, or beamed notes also get flags.
-    const beams = Beam.generateBeams(notes, {
+    const generated = Beam.generateBeams(notes, {
       groups: groups
         ? groups.map(([n, d]) => new Fraction(n, d))
         : Beam.getDefaultBeamGroups(`${bar.numerator}/${bar.denominator}`),
       maintainStemDirections: staff.kind !== 'pitched',
+      beamRests: true,
+      beamMiddleOnly: true,
     });
+    const beams = trimBeamRests(generated, tuplets);
     bracketSharedBeams(tuplets, beams);
     return { items, notes, voice, beams, tuplets };
   });
