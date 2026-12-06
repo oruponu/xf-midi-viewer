@@ -2,7 +2,7 @@ import { createLatestGate } from './latest.ts';
 import { importSongs, scanFolder } from './libraryScan.ts';
 import type { SavedLibrarySource } from './libraryStore.ts';
 import { topLevelMidiFiles } from './midiFiles.ts';
-import { isSongInfoOutdated, readSongInfo } from './songInfo.ts';
+import { isSongInfoOutdated, readSongInfo, sameSongInfo } from './songInfo.ts';
 import type { SongInfo } from './songInfo.ts';
 import { sortSongs } from './songSearch.ts';
 
@@ -38,6 +38,7 @@ export interface LibraryActions {
   refresh(options?: { prompt: boolean }): void;
   rereadAll(): void;
   openSong(fileName: string): Promise<File | null>;
+  updateOpenedSong(file: File, info: SongInfo): void;
   dismissNotice(): void;
 }
 
@@ -91,6 +92,7 @@ export function createLibraryController(
   let initialized = false;
   let persistRequested = false;
   let noticeCount = 0;
+  let opened: { file: File; gen: number; source: SavedLibrarySource } | null = null;
   let writes: Promise<unknown> = Promise.resolve();
   const gate = createLatestGate();
 
@@ -478,6 +480,7 @@ export function createLibraryController(
     if (result === null || gen !== generation) return null;
     switch (result.kind) {
       case 'file':
+        opened = { file: result.file, gen, source: current };
         if (current.kind === 'folder' && !scanned) void startScan();
         return result.file;
       case 'missing':
@@ -498,6 +501,33 @@ export function createLibraryController(
     }
   };
 
+  const updateOpenedSong = async (file: File, info: SongInfo) => {
+    const target = opened;
+    if (target?.file !== file || info.fileName !== file.name) return;
+    // Only this check compares the opened file, so opening another song keeps the update.
+    const stale = () => target.gen !== generation || target.source !== source;
+    const listed = () => state.songs.find((s) => s.fileName === info.fileName);
+    const unchanged = () => {
+      const current = listed();
+      return current === undefined || sameSongInfo(current, info);
+    };
+    if (stale()) return;
+    let written = false;
+    try {
+      await enqueue(async () => {
+        if (stale() || unchanged()) return;
+        await deps.putSongInfo(info);
+        written = true;
+      });
+    } catch (error) {
+      if (stale()) return;
+      console.error('Failed to save the song library', error);
+      showNotice('saveFailed', []);
+      return;
+    }
+    if (written && !stale()) replaceSong(info);
+  };
+
   const report = (task: Promise<unknown>) => {
     task.catch((error: unknown) => {
       console.error('Song library operation failed', error);
@@ -513,6 +543,7 @@ export function createLibraryController(
       refresh: (options) => report(refresh(options)),
       rereadAll: () => report(rereadAll()),
       openSong,
+      updateOpenedSong: (file, info) => report(updateOpenedSong(file, info)),
       dismissNotice: () => update({ notice: null }),
     },
   };

@@ -1023,4 +1023,210 @@ describe('createLibraryController', () => {
       expect(library.state.notice).toBeNull();
     });
   });
+
+  describe('updateOpenedSong', () => {
+    const changed: SongInfo = {
+      fileName: '帰り道の歌.mid',
+      title: '帰り道の歌 (新)',
+      version: 1,
+      size: 26,
+    };
+    const infoOf = (infos: SongInfo[], fileName: string) =>
+      infos.find((s) => s.fileName === fileName);
+
+    function recorded() {
+      const fake = fakeLibrary();
+      const puts: SongInfo[] = [];
+      const gates = new Map<string, ReturnType<typeof deferred>>();
+      let failing = false;
+      const put = fake.deps.putSongInfo;
+      fake.deps.putSongInfo = async (info) => {
+        puts.push(info);
+        const gate = gates.get(info.fileName);
+        if (gate) {
+          gates.delete(info.fileName);
+          await gate.promise;
+        }
+        if (failing) throw new Error('db');
+        await put(info);
+      };
+      const blockNextPut = (fileName: string) => {
+        const gate = deferred();
+        gates.set(fileName, gate);
+        return gate;
+      };
+      const library = start(fake.deps);
+      return { ...fake, library, puts, blockNextPut, failPuts: () => (failing = true) };
+    }
+
+    async function opened() {
+      const fake = recorded();
+      await fake.library.init();
+      await flush();
+      const file = await fake.library.actions.openSong('帰り道の歌.mid');
+      fake.puts.length = 0;
+      return { ...fake, file: file! };
+    }
+
+    test('saves and shows a changed song', async () => {
+      const { library, store, file } = await opened();
+
+      library.actions.updateOpenedSong(file, changed);
+      await flush();
+
+      expect(infoOf(store.infos, '帰り道の歌.mid')).toEqual(changed);
+      expect(infoOf(library.state.songs, '帰り道の歌.mid')).toEqual(changed);
+    });
+
+    test('does not write an unchanged song', async () => {
+      const { library, puts, file } = await opened();
+
+      library.actions.updateOpenedSong(file, { fileName: '帰り道の歌.mid', title: '帰り道の歌' });
+      await flush();
+
+      expect(puts).toEqual([]);
+    });
+
+    test('ignores a song that was not opened from the list', async () => {
+      const { library, puts } = await opened();
+
+      library.actions.updateOpenedSong(smfFile('帰り道の歌.mid'), changed);
+      await library.actions.openSong('夕焼けの坂道.mid');
+      library.actions.updateOpenedSong(smfFile('帰り道の歌.mid'), changed);
+      await flush();
+
+      expect(puts).toEqual([]);
+      expect(infoOf(library.state.songs, '帰り道の歌.mid')?.title).toBe('帰り道の歌');
+    });
+
+    test('ignores info for another file name', async () => {
+      const { library, puts, file } = await opened();
+
+      library.actions.updateOpenedSong(file, { ...changed, fileName: '夕焼けの坂道.mid' });
+      await flush();
+
+      expect(puts).toEqual([]);
+    });
+
+    test('ignores a result opened before a switch with the same name', async () => {
+      const { deps, folders, library, puts, file: before } = await opened();
+      folders.set(other, ['帰り道の歌.mid']);
+      deps.pickFolder = async () => other;
+      library.actions.chooseFolder();
+      await flush();
+      const after = await library.actions.openSong('帰り道の歌.mid');
+      puts.length = 0;
+
+      library.actions.updateOpenedSong(before, changed);
+      await flush();
+      expect(puts).toEqual([]);
+
+      library.actions.updateOpenedSong(after!, changed);
+      await flush();
+      expect(puts).toEqual([changed]);
+    });
+
+    test('ignores the result after a reread', async () => {
+      const { library, puts, file } = await opened();
+      library.actions.rereadAll();
+      await flush();
+      puts.length = 0;
+
+      library.actions.updateOpenedSong(file, changed);
+      await flush();
+
+      expect(puts).toEqual([]);
+    });
+
+    test('does not write an opened song after a reread while waiting to write', async () => {
+      const { library, puts, blockNextPut } = recorded();
+      const scanWrite = blockNextPut('星降る丘.mid');
+      await library.init();
+      await flush();
+      const file = await library.actions.openSong('帰り道の歌.mid');
+
+      library.actions.updateOpenedSong(file!, changed);
+      library.actions.rereadAll();
+      await flush();
+      scanWrite.resolve();
+      await flush();
+
+      expect(puts).not.toContainEqual(changed);
+    });
+
+    test('saves a song after another song is opened while waiting to write', async () => {
+      const { library, store, blockNextPut } = recorded();
+      const scanWrite = blockNextPut('星降る丘.mid');
+      await library.init();
+      await flush();
+      const file = await library.actions.openSong('帰り道の歌.mid');
+
+      library.actions.updateOpenedSong(file!, changed);
+      await library.actions.openSong('夕焼けの坂道.mid');
+      scanWrite.resolve();
+      await flush();
+
+      expect(infoOf(store.infos, '帰り道の歌.mid')).toEqual(changed);
+      expect(infoOf(library.state.songs, '帰り道の歌.mid')).toEqual(changed);
+    });
+
+    test('keeps the later result when the same song is opened again while waiting', async () => {
+      const { library, store, blockNextPut } = recorded();
+      const scanWrite = blockNextPut('星降る丘.mid');
+      await library.init();
+      await flush();
+      const first = await library.actions.openSong('帰り道の歌.mid');
+      library.actions.updateOpenedSong(first!, changed);
+      const second = await library.actions.openSong('帰り道の歌.mid');
+
+      library.actions.updateOpenedSong(second!, {
+        fileName: '帰り道の歌.mid',
+        title: '帰り道の歌',
+      });
+      scanWrite.resolve();
+      await flush();
+
+      expect(infoOf(store.infos, '帰り道の歌.mid')?.title).toBe('帰り道の歌');
+      expect(infoOf(library.state.songs, '帰り道の歌.mid')?.title).toBe('帰り道の歌');
+    });
+
+    test('shows a saved song after another song is opened during the write', async () => {
+      const { library, store, file, blockNextPut } = await opened();
+      const write = blockNextPut('帰り道の歌.mid');
+
+      library.actions.updateOpenedSong(file, changed);
+      await flush();
+      await library.actions.openSong('夕焼けの坂道.mid');
+      write.resolve();
+      await flush();
+
+      expect(infoOf(store.infos, '帰り道の歌.mid')).toEqual(changed);
+      expect(infoOf(library.state.songs, '帰り道の歌.mid')).toEqual(changed);
+    });
+
+    test('does not add a song that left the list', async () => {
+      const { folders, library, puts, file } = await opened();
+      folders.set(songs, ['夕焼けの坂道.mid', '星降る丘.mid']);
+      library.actions.refresh();
+      await flush();
+      expect(library.songNames).not.toContain('帰り道の歌.mid');
+
+      library.actions.updateOpenedSong(file, changed);
+      await flush();
+
+      expect(puts).toEqual([]);
+      expect(library.songNames).not.toContain('帰り道の歌.mid');
+    });
+
+    test('shows saveFailed when the song cannot be saved', async () => {
+      const { library, file, failPuts } = await opened();
+      failPuts();
+
+      library.actions.updateOpenedSong(file, changed);
+      await flush();
+
+      expect(library.state.notice?.kind).toBe('saveFailed');
+      expect(infoOf(library.state.songs, '帰り道の歌.mid')?.title).toBe('帰り道の歌');
+    });
+  });
 });
