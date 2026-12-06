@@ -979,6 +979,39 @@ describe('createLibraryController', () => {
       expect(library.state.notice).toBeNull();
     });
 
+    test('clears the outdated notice when rereadAll clears the songs', async () => {
+      const { deps, store } = fakeLibrary();
+      store.infos = [{ fileName: '帰り道の歌.mid', title: '帰り道の歌', version: 0 }];
+      const library = start(deps);
+      await library.init();
+      await flush();
+
+      library.actions.rereadAll();
+      await flush();
+
+      expect(library.state.notice).toBeNull();
+      expect(library.songNames).toHaveLength(3);
+    });
+
+    test('keeps another notice when rereadAll clears the songs', async () => {
+      const { deps, store } = fakeLibrary();
+      store.infos = [{ fileName: '帰り道の歌.mid', title: '帰り道の歌', version: 0 }];
+      const readFolderFile = deps.readFolderFile;
+      deps.readFolderFile = async () => {
+        throw new Error('read');
+      };
+      const library = start(deps);
+      await library.init();
+      await flush();
+      expect(library.state.notice?.kind).toBe('readFailed');
+      deps.readFolderFile = readFolderFile;
+
+      library.actions.rereadAll();
+      await flush();
+
+      expect(library.state.notice?.kind).toBe('readFailed');
+    });
+
     test('shows no outdated notice for a stored library', async () => {
       const { deps, store } = fakeLibrary();
       store.source = { kind: 'stored', name: '取り込んだ曲' };

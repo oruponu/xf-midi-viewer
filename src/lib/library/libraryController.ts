@@ -459,6 +459,7 @@ export function createLibraryController(
           return;
         }
         update({ songs: [], progress: null });
+        if (state.notice?.kind === 'outdated') update({ notice: null });
         await runScan(current.handle, gen, names);
       })(),
     );
