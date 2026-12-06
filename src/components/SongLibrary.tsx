@@ -168,6 +168,13 @@ function NoticeMessage({ notice }: { notice: LibraryNotice }) {
   switch (notice.kind) {
     case 'readFailed':
       return <NamedSongs prefix="読み込めなかった曲があります" fileNames={notice.fileNames} />;
+    case 'duplicateSkipped':
+      return (
+        <NamedSongs
+          prefix="同じ名前の曲がすでにあるため、追加しなかった曲があります"
+          fileNames={notice.fileNames}
+        />
+      );
     case 'quotaExceeded':
       return <>保存できる容量が足りないため、取り込みを途中で止めました。</>;
     case 'missing':

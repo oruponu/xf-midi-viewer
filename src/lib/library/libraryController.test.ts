@@ -696,4 +696,55 @@ describe('createLibraryController', () => {
       expect(library.state.notice?.kind).toBe('switchFailed');
     });
   });
+
+  describe('duplicate names on add', () => {
+    function storedLibrary(size: number) {
+      const fake = fakeLibrary();
+      fake.store.source = { kind: 'stored', name: '取り込んだ曲' };
+      fake.store.infos = [{ fileName: '帰り道の歌.mid', title: '帰り道の歌', version: 1, size }];
+      return fake;
+    }
+
+    test('shows duplicateSkipped for an add with a different size', async () => {
+      const { deps } = storedLibrary(30);
+      const library = start(deps);
+      await library.init();
+
+      library.actions.importFolder([smfFile('帰り道の歌.mid'), smfFile('星降る丘.mid')], 'add');
+      await flush();
+
+      expect(library.state.notice).toMatchObject({
+        kind: 'duplicateSkipped',
+        fileNames: ['帰り道の歌.mid'],
+      });
+      expect(library.songNames).toEqual(['帰り道の歌.mid', '星降る丘.mid']);
+    });
+
+    test('shows no notice when every song is already listed', async () => {
+      const { deps } = storedLibrary(26);
+      const library = start(deps);
+      await library.init();
+
+      library.actions.importFolder([smfFile('帰り道の歌.mid')], 'add');
+      await flush();
+
+      expect(library.state.notice).toBeNull();
+    });
+
+    test('prefers readFailed over duplicateSkipped', async () => {
+      const { deps } = storedLibrary(30);
+      const library = start(deps);
+      await library.init();
+      const unreadable = smfFile('星降る丘.mid');
+      unreadable.arrayBuffer = () => Promise.reject(new Error('gone'));
+
+      library.actions.importFolder([smfFile('帰り道の歌.mid'), unreadable], 'add');
+      await flush();
+
+      expect(library.state.notice).toMatchObject({
+        kind: 'readFailed',
+        fileNames: ['星降る丘.mid'],
+      });
+    });
+  });
 });

@@ -10,6 +10,7 @@ export interface LibraryNotice {
   kind:
     | 'readFailed'
     | 'quotaExceeded'
+    | 'duplicateSkipped'
     | 'missing'
     | 'noSongs'
     | 'loadFailed'
@@ -357,6 +358,7 @@ export function createLibraryController(
     update({ progress: null });
     if (result.quotaExceeded) showNotice('quotaExceeded', []);
     else if (result.failed.length > 0) showNotice('readFailed', result.failed);
+    else if (result.skipped.length > 0) showNotice('duplicateSkipped', result.skipped);
   };
 
   const refresh = async ({ prompt }: { prompt: boolean } = { prompt: true }) => {
