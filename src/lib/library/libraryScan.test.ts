@@ -93,21 +93,21 @@ describe('importSongs', () => {
     const saved: string[] = [];
     const result = await importSongs({
       files: [midi('a.mid'), midi('b.mid'), midi('b.mid')],
-      known: new Set(['a.mid']),
+      known: new Map([['a.mid', 26]]),
       save: async (info) => void saved.push(info.fileName),
       onAdded: () => {},
       isCancelled: () => false,
     });
 
     expect(saved).toEqual(['b.mid']);
-    expect(result).toEqual({ added: 1, failed: [], quotaExceeded: false });
+    expect(result).toEqual({ added: 1, failed: [], quotaExceeded: false, skipped: [] });
   });
 
   test('stops at a quota error and keeps the saved songs', async () => {
     const added: string[] = [];
     const result = await importSongs({
       files: [midi('a.mid'), midi('b.mid'), midi('c.mid')],
-      known: new Set(),
+      known: new Map(),
       save: async (info) => {
         if (info.fileName === 'b.mid') throw new DOMException('full', 'QuotaExceededError');
       },
@@ -116,13 +116,13 @@ describe('importSongs', () => {
     });
 
     expect(added).toEqual(['a.mid']);
-    expect(result).toEqual({ added: 1, failed: [], quotaExceeded: true });
+    expect(result).toEqual({ added: 1, failed: [], quotaExceeded: true, skipped: [] });
   });
 
   test('records files that cannot be saved for other reasons and continues', async () => {
     const result = await importSongs({
       files: [midi('a.mid'), midi('b.mid')],
-      known: new Set(),
+      known: new Map(),
       save: async (info) => {
         if (info.fileName === 'a.mid') throw new Error('write failed');
       },
@@ -130,7 +130,7 @@ describe('importSongs', () => {
       isCancelled: () => false,
     });
 
-    expect(result).toEqual({ added: 1, failed: ['a.mid'], quotaExceeded: false });
+    expect(result).toEqual({ added: 1, failed: ['a.mid'], quotaExceeded: false, skipped: [] });
   });
 
   test('does not save a song whose read finishes after cancellation', async () => {
@@ -144,12 +144,52 @@ describe('importSongs', () => {
     };
     await importSongs({
       files: [file],
-      known: new Set(),
+      known: new Map(),
       save: async (info) => void saved.push(info.fileName),
       onAdded: () => {},
       isCancelled: () => cancelled,
     });
 
     expect(saved).toEqual([]);
+  });
+
+  test('skips the same name and size silently', async () => {
+    const saved: string[] = [];
+    const result = await importSongs({
+      files: [midi('a.mid')],
+      known: new Map([['a.mid', 26]]),
+      save: async (info) => void saved.push(info.fileName),
+      onAdded: () => {},
+      isCancelled: () => false,
+    });
+
+    expect(saved).toEqual([]);
+    expect(result.skipped).toEqual([]);
+  });
+
+  test('reports the same name with a different size as skipped', async () => {
+    const saved: string[] = [];
+    const result = await importSongs({
+      files: [midi('a.mid'), midi('b.mid')],
+      known: new Map([['a.mid', 30]]),
+      save: async (info) => void saved.push(info.fileName),
+      onAdded: () => {},
+      isCancelled: () => false,
+    });
+
+    expect(saved).toEqual(['b.mid']);
+    expect(result).toEqual({ added: 1, failed: [], quotaExceeded: false, skipped: ['a.mid'] });
+  });
+
+  test('skips silently when the listed song has no size', async () => {
+    const result = await importSongs({
+      files: [midi('a.mid')],
+      known: new Map([['a.mid', undefined]]),
+      save: async () => {},
+      onAdded: () => {},
+      isCancelled: () => false,
+    });
+
+    expect(result).toEqual({ added: 0, failed: [], quotaExceeded: false, skipped: [] });
   });
 });

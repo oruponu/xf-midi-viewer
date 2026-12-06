@@ -334,7 +334,7 @@ export function createLibraryController(
     if (gen === null) return;
     const cancelled = () => gen !== generation;
     if (cancelled()) return;
-    const known = new Set(state.songs.map((s) => s.fileName));
+    const known = new Map(state.songs.map((s) => [s.fileName, s.size]));
     const total = new Set(midiFiles.map((f) => f.name).filter((name) => !known.has(name))).size;
     let done = 0;
     update({ progress: { done, total } });
