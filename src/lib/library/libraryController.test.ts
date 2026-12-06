@@ -959,4 +959,35 @@ describe('createLibraryController', () => {
       expect(infoOf(library.state.songs, '帰り道の歌.mid')?.title).toBe('古い曲名');
     });
   });
+
+  describe('outdated songs in a folder library', () => {
+    test('shows outdated for a folder library with an outdated song', async () => {
+      const { deps, store } = fakeLibrary();
+      store.infos = [{ fileName: '帰り道の歌.mid', title: '帰り道の歌', version: 0 }];
+      const library = start(deps);
+      await library.init();
+
+      expect(library.state.notice?.kind).toBe('outdated');
+    });
+
+    test('shows no outdated notice for current songs', async () => {
+      const { deps } = fakeLibrary();
+      const library = start(deps);
+      await library.init();
+      await flush();
+
+      expect(library.state.notice).toBeNull();
+    });
+
+    test('shows no outdated notice for a stored library', async () => {
+      const { deps, store } = fakeLibrary();
+      store.source = { kind: 'stored', name: '取り込んだ曲' };
+      store.infos = [{ fileName: '帰り道の歌.mid', title: '帰り道の歌', version: 0 }];
+      const library = start(deps);
+      await library.init();
+      await flush();
+
+      expect(library.state.notice).toBeNull();
+    });
+  });
 });

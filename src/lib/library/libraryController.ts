@@ -348,6 +348,7 @@ export function createLibraryController(
       report(recomputeStoredSongs(loaded, gen, infos));
       return;
     }
+    if (infos.some(isSongInfoOutdated)) showNotice('outdated', []);
     try {
       if ((await deps.hasReadPermission(loaded.handle)) && gen === generation) void startScan();
     } catch (error) {
