@@ -85,9 +85,25 @@ describe('buildLayers beams', () => {
     expect(beamed(bar(4, 4), items)).toEqual([[0, 1, 2]]);
   });
 
-  test('keeps beaming a half bar with a rest beat by beat in 4/4', () => {
+  test('beams a half bar with a rest between eighths in 4/4', () => {
     const items = [n(0, 12), r(12, 12), n(24, 12), n(36, 12), r(48, 48)];
-    expect(beamed(bar(4, 4), items)).toEqual([[2, 3]]);
+    expect(beamed(bar(4, 4), items)).toEqual([[0, 1, 2, 3]]);
+  });
+
+  test('beams across the beat after a rest at the start of a half bar', () => {
+    const items = [r(0, 12), n(12, 12), n(24, 12), n(36, 12), r(48, 48)];
+    expect(beamed(bar(4, 4), items)).toEqual([[1, 2, 3]]);
+  });
+
+  test('beams offbeat eighths across the rest between them', () => {
+    const items = [r(0, 12), n(12, 12), r(24, 12), n(36, 12), r(48, 48)];
+    expect(beamed(bar(4, 4), items)).toEqual([[1, 2, 3]]);
+  });
+
+  test('leaves a drum hit between eighth rests in a half bar unbeamed', () => {
+    const items = [r(0, 12, undefined, true), r(12, 12), n(24, 12, 42), r(36, 12), r(48, 48)];
+    expect(beamed(bar(4, 4), items, 'drumSet')).toEqual([]);
+    expect(layerOf(bar(4, 4), items, 'drumSet').notes.some((x) => x.hasBeam())).toBe(false);
   });
 
   test('beams across a rest inside an eighth-note triplet', () => {
