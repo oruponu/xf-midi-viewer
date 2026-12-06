@@ -406,7 +406,8 @@ function splitRest(
   return beats;
 }
 
-// In 4/4, a half bar of four plain eighth notes is beamed as one group; anything else per beat.
+// In 4/4, a half bar of four plain eighths, notes or rests, is beamed as one group; anything else
+// per beat.
 export function beamGroups(bar: ScoreBar, items: readonly ScoreItem[]): [number, number][] | null {
   if (bar.numerator !== 4 || bar.denominator !== 4) return null;
   const half = 2 * QUARTER;
@@ -416,11 +417,7 @@ export function beamGroups(bar: ScoreBar, items: readonly ScoreItem[]): [number,
     return (
       inHalf.length === 4 &&
       inHalf.every(
-        (it, i) =>
-          it.startGrid === h * half + i * eighth &&
-          it.lenGrid === eighth &&
-          it.keys.length > 0 &&
-          !it.triplet,
+        (it, i) => it.startGrid === h * half + i * eighth && it.lenGrid === eighth && !it.triplet,
       )
     );
   };

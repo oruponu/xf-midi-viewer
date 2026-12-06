@@ -410,6 +410,28 @@ describe('beamGroups', () => {
     ).toEqual([[1, 4]]);
   });
 
+  test('beams a half bar of eighth notes and rests as one group in 4/4', () => {
+    const eighthRest = (startGrid: number): ScoreItem => ({
+      ...quarterRest(startGrid),
+      lenGrid: 12,
+    });
+    const [n0, , n24, n36] = eighths(0, 48);
+    const [, n60, , n84] = eighths(48, 96);
+    const firstHalf = [n0!, eighthRest(12), n24!, n36!];
+    expect(beamGroups(bar(0), [...firstHalf, ...eighths(48, 96)])).toEqual([[2, 4]]);
+    expect(beamGroups(bar(0), [...firstHalf, quarterRest(48), quarterRest(72)])).toEqual([
+      [2, 4],
+      [1, 4],
+      [1, 4],
+    ]);
+    const offbeats = [eighthRest(48), n60!, eighthRest(72), n84!];
+    expect(beamGroups(bar(0), [quarterRest(0), quarterRest(24), ...offbeats])).toEqual([
+      [1, 4],
+      [1, 4],
+      [2, 4],
+    ]);
+  });
+
   test('uses VexFlow defaults outside 4/4', () => {
     expect(beamGroups(bar(0, 3, 4), eighths(0, 72))).toBeNull();
   });
