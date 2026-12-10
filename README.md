@@ -4,7 +4,7 @@
 
 YAMAHA XF フォーマット[^1]の MIDI ファイルを再生し、コード進行と歌詞を再生位置に合わせて表示するウェブアプリです。
 
-**公開先**：<https://oruponu.github.io/xf-midi-viewer/>
+**公開先**：<https://xf-midi-viewer.oruponu.net/>
 
 ![リードシートのビューで再生している画面](docs/screenshot.png)
 
@@ -30,7 +30,7 @@ XF MIDI Viewer は、XF フォーマットのデータと演奏データを読�
 
 ## 使い方
 
-1. [公開先](https://oruponu.github.io/xf-midi-viewer/)をブラウザで開きます。
+1. [公開先](https://xf-midi-viewer.oruponu.net/)をブラウザで開きます。
 2. MIDI ファイルをページにドラッグ&ドロップするか、「ファイルを選択」から選びます。対応する拡張子は `.mid`、`.midi`、`.kar`、`.xih`、`.xkm` です。
 3. 画面上部のタブでビューを切り替えます。
 4. 画面下部のプレイヤーで再生します。スペースキーでも再生と一時停止を切り替えられます。
@@ -103,7 +103,9 @@ bun run dev
 
 ### 公開
 
-`main` ブランチにプッシュすると、GitHub Actions がテストとビルドを実行し、GitHub Pages に公開します。
+`main` ブランチにプッシュすると、GitHub Actions がテストとビルドを実行し、Cloudflare Workers に公開します。
+
+このリポジトリのブランチから作成したプルリクエストでは、テストとビルドの完了後にプレビューを公開します。プレビューはプルリクエストの画面の「View deployment」から開けます。HTTPS で配信するため、スマホでも内蔵音源を使えます。プレビューが開けない場合や内容が古い場合は、CI のワークフローを再実行してください。
 
 ## ライセンス
 
