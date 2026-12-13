@@ -1403,6 +1403,21 @@
   position: relative;
 }
 
+.lyrics-line--current::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0.27em;
+  left: -9px;
+  width: 3px;
+  border-radius: 1.5px;
+  background: var(--accent);
+}
+
+.lyrics-line--current .lyric--passed {
+  color: var(--accent);
+}
+
 .karaoke-section-break {
   grid-column: 1 / -1;
   border: none;
