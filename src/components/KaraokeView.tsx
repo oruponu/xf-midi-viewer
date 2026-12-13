@@ -7,7 +7,9 @@ import { secondsToTick } from '../lib/smf/playback.ts';
 import {
   buildKaraokeRows,
   chooseMergedPairs,
+  currentLineIndex,
   mergeSingleRowPages,
+  pairedLineStatuses,
   resolveKaraokeDisplay,
   splitLongPages,
 } from '../lib/xf/karaokePages.ts';
@@ -16,6 +18,7 @@ import type {
   KaraokePage,
   KaraokeRow,
   LineAlignment,
+  LineStatus,
 } from '../lib/xf/karaokePages.ts';
 import type { LyricLine, LyricRun, LyricSyllable } from '../lib/xf/lyrics.ts';
 import type { PitchLane } from '../lib/xf/pitchBars.ts';
@@ -26,8 +29,6 @@ import { PitchBarLane } from './PitchBarLane.tsx';
 const PREVIEW_LEAD_SECONDS = 1;
 
 type DurationLabels = ReadonlyMap<LyricSyllable, string>;
-
-type LineStatus = 'past' | 'sung' | 'active' | 'upcoming';
 
 interface ResolvedState {
   pages: KaraokePage[];
@@ -208,12 +209,13 @@ export const KaraokeView = memo(function KaraokeView({
         setResolvedState({ pages: displayPages, display });
       }
 
-      if (!switched) {
+      const currentIdx = currentLineIndex(display, page.lines.length);
+      if (!switched && currentIdx !== null) {
         const fillEl = fillRef.current;
         const metrics = lineMetricsRef.current;
-        if (fillEl && metrics && page.lines[lineIdx]) {
+        if (fillEl && metrics && page.lines[currentIdx]) {
           const widthPx = computeFillWidth(
-            page.lines[lineIdx]!,
+            page.lines[currentIdx]!,
             page,
             displayPages,
             pageIdx,
@@ -238,6 +240,7 @@ export const KaraokeView = memo(function KaraokeView({
   const activePage = displayPages[activePageIdx]!;
   const activeLineIndex = Math.min(activeState.lineIdx, activePage.lines.length - 1);
   const pastLineCount = activeLineIndex + (activeState.lineEnded ? 1 : 0);
+  const currentIdx = currentLineIndex(activeState, activePage.lines.length);
   const nextPage = activeState.preview ? displayPages[activePageIdx + 1] : undefined;
   const rowsOf = (pageIdx: number) => buildKaraokeRows(layout.pairs[pageIdx]!);
 
@@ -273,7 +276,7 @@ export const KaraokeView = memo(function KaraokeView({
                 lines={activePage.lines}
                 durationLabels={durationLabels}
                 statusOf={(i) =>
-                  i < pastLineCount ? 'past' : i === activeLineIndex ? 'active' : 'upcoming'
+                  i < pastLineCount ? 'past' : i === currentIdx ? 'active' : 'upcoming'
                 }
                 activeLineRef={activeLineRef}
                 fillRef={fillRef}
@@ -338,8 +341,8 @@ function KaraokeRowView({
       />
     );
   }
-  const leftStatus = statusOf(left);
   const rightStatus = statusOf(right);
+  const [leftShown, rightShown] = pairedLineStatuses(statusOf(left), rightStatus);
   let className = `karaoke-row karaoke-row--${row.alignment}`;
   if (rightStatus === 'past') className += ' karaoke-row--past';
   return (
@@ -347,7 +350,7 @@ function KaraokeRowView({
       <KaraokeLineView
         line={lines[left]!}
         durationLabels={durationLabels}
-        status={leftStatus === 'past' ? 'sung' : leftStatus}
+        status={leftShown}
         activeLineRef={activeLineRef}
         fillRef={fillRef}
       />
@@ -355,7 +358,7 @@ function KaraokeRowView({
       <KaraokeLineView
         line={lines[right]!}
         durationLabels={durationLabels}
-        status={rightStatus}
+        status={rightShown}
         activeLineRef={activeLineRef}
         fillRef={fillRef}
       />
@@ -383,6 +386,7 @@ function KaraokeLineView({
   if (alignment) className += ` karaoke-line--${alignment}`;
   if (status === 'past') className += ' karaoke-line--past';
   if (isActive) className += ' karaoke-line--active';
+  if (status === 'upcoming') className += ' karaoke-line--upcoming';
   return (
     <div className={className} ref={isActive ? activeLineRef : undefined}>
       <span className="karaoke-line-base">{renderLineContent(line, durationLabels)}</span>

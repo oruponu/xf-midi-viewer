@@ -2002,6 +2002,10 @@
   display: none;
 }
 
+.karaoke-line--upcoming {
+  color: var(--text);
+}
+
 .karaoke-row {
   display: flex;
 }
