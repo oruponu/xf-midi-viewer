@@ -878,7 +878,7 @@
 .playback-controls .transport-button {
   width: 44px;
   height: 44px;
-  border: none;
+  border-color: transparent;
   border-radius: 50%;
   background: var(--surface);
 }
