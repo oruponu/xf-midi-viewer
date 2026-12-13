@@ -1547,6 +1547,8 @@
 }
 
 .score {
+  --score-head-height: 24px;
+  --score-chords-height: 28px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1559,7 +1561,7 @@
 .score-playhead {
   position: absolute;
   top: 24px;
-  bottom: 0;
+  height: calc(1px + var(--score-head-height) + 8px + var(--score-chords-height));
   width: 2px;
   background: var(--accent);
   transform: translateX(-1px);
@@ -1593,7 +1595,6 @@
 }
 
 .score-staff {
-  --score-head-height: 24px;
   position: relative;
   padding: calc(var(--score-head-height) + 8px) 0 8px;
   border: 1px solid var(--border);
@@ -1701,7 +1702,7 @@
 
 .score-chords {
   position: relative;
-  min-height: 28px;
+  min-height: var(--score-chords-height);
 }
 
 .score-chord {
