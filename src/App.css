@@ -1533,6 +1533,8 @@
 
 .lead-sheet {
   position: relative;
+  padding: 0;
+  border: none;
 }
 
 .score-measure {
@@ -2344,11 +2346,6 @@
 
   .settings-tab-label {
     font-size: 12px;
-  }
-
-  .lead-sheet {
-    padding: 0;
-    border: none;
   }
 
   .style-event-row {
