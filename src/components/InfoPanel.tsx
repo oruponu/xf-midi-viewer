@@ -483,7 +483,7 @@ function KaraokeSection({
   }, [autoScroll]);
 
   return (
-    <div className="card">
+    <div className="card lyrics-view">
       {blocks.length > 0 && (
         <div className="karaoke-stream" ref={streamRef}>
           {blocks.flatMap((block, idx) => {

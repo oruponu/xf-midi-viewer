@@ -1365,6 +1365,10 @@
   font-size: 13px;
 }
 
+.lyrics-view {
+  border: none;
+}
+
 .karaoke-stream {
   font-size: 16px;
   line-height: 1.9;
