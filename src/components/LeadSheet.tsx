@@ -5,7 +5,12 @@ import { barDemands, barFits, labelScale } from '../lib/layout/barFit.ts';
 import type { LabelDemands, MeasuredLabel } from '../lib/layout/barFit.ts';
 import { barTempos } from '../lib/layout/barTempos.ts';
 import { PANEL_INSET_CHANGE_EVENT } from '../lib/layout/panelCover.ts';
-import { buildScoreRows, countScoreBars, sameScoreRows } from '../lib/layout/scoreRows.ts';
+import {
+  barCellAt,
+  buildScoreRows,
+  countScoreBars,
+  sameScoreRows,
+} from '../lib/layout/scoreRows.ts';
 import type { ScoreRowSpec } from '../lib/layout/scoreRows.ts';
 import { labelSpan, spreadLabels } from '../lib/layout/spread.ts';
 import type { SpreadItem } from '../lib/layout/spread.ts';
@@ -29,6 +34,7 @@ import { AccidentalText } from './AccidentalText.tsx';
 
 const BARS_PER_ROW = 4;
 const NARROW_BARS_PER_ROW = 2;
+const LARGE_LABELS_QUERY = '(min-width: 721px) and (min-height: 501px)';
 
 const CHORD_PAD = 2;
 const CHORD_GAP = 8;
@@ -98,6 +104,7 @@ export const LeadSheet = memo(function LeadSheet({
 
   const isNarrow = useMediaQuery('(max-width: 720px)');
   const barsPerRow = isNarrow ? NARROW_BARS_PER_ROW : BARS_PER_ROW;
+  const largeLabels = useMediaQuery(LARGE_LABELS_QUERY);
 
   const scoreRef = useRef<HTMLDivElement | null>(null);
   const measureRef = useRef<HTMLDivElement | null>(null);
@@ -127,7 +134,7 @@ export const LeadSheet = memo(function LeadSheet({
       cancelled = true;
       observer.disconnect();
     };
-  }, [chords, renderable, timing, keyShifts, chordDegrees, totalBars]);
+  }, [chords, renderable, timing, keyShifts, chordDegrees, totalBars, largeLabels]);
 
   const builtRows = useMemo<ScoreRowSpec[]>(() => {
     const sectionStartBars = rehearsals.flatMap((r) => tickToBarBeat(r.tick, timing)?.bar ?? []);
@@ -194,6 +201,10 @@ export const LeadSheet = memo(function LeadSheet({
       const next = lyricTicks[i + 1] ?? Infinity;
       return next - end < timing.ppq ? Infinity : end;
     });
+    const barCellEls = staffEls.map((staff) =>
+      Array.from(staff.querySelectorAll<HTMLElement>(':scope > .score-bars > .score-bar-cell')),
+    );
+    let currentCell: HTMLElement | null = null;
     let raf = 0;
     let cancelled = false;
     let lastPos = NaN;
@@ -207,19 +218,24 @@ export const LeadSheet = memo(function LeadSheet({
       const pos = barPositionAt(tickValue, timing);
       if (pos !== lastPos) {
         lastPos = pos;
-        let activeRowIdx = -1;
+        const at = barCellAt(pos, rows);
+        const activeRowIdx = at?.row ?? -1;
         for (let idx = 0; idx < rows.length; idx += 1) {
           const el = playheads[idx];
           if (!el) continue;
-          const startPos = rows[idx]!.startBar - 1;
-          const endPos = startPos + rows[idx]!.barCount;
-          if (pos >= startPos && pos < endPos) {
-            activeRowIdx = idx;
+          if (idx === activeRowIdx) {
+            const startPos = rows[idx]!.startBar - 1;
             el.style.opacity = '';
             el.style.left = `${((pos - startPos) / rows[idx]!.barCount) * 100}%`;
           } else if (el.style.opacity !== '0') {
             el.style.opacity = '0';
           }
+        }
+        const cell = at ? (barCellEls[at.row]?.[at.cell] ?? null) : null;
+        if (cell !== currentCell) {
+          currentCell?.classList.remove('score-bar-cell--current');
+          cell?.classList.add('score-bar-cell--current');
+          currentCell = cell;
         }
         if (activeRowIdx !== lastActiveRowIdx) {
           lastActiveRowIdx = activeRowIdx;
@@ -255,6 +271,7 @@ export const LeadSheet = memo(function LeadSheet({
       cancelled = true;
       cancelAnimationFrame(raf);
       window.removeEventListener(PANEL_INSET_CHANGE_EVENT, onInsetChange);
+      currentCell?.classList.remove('score-bar-cell--current');
       markProgress(chordEls, chordTicks, -1, 'score-chord');
       markProgress(lyricEls, lyricTicks, -1, 'score-lyric');
     };

@@ -9,6 +9,21 @@ export interface ScoreRowSpec {
 
 export type BarFit = (bar: number, barsPerRow: number) => boolean;
 
+export interface BarCell {
+  row: number;
+  cell: number;
+}
+
+export function barCellAt(pos: number, rows: readonly ScoreRowSpec[]): BarCell | null {
+  for (let row = 0; row < rows.length; row += 1) {
+    const startPos = rows[row]!.startBar - 1;
+    if (pos >= startPos && pos < startPos + rows[row]!.barCount) {
+      return { row, cell: Math.floor(pos - startPos) };
+    }
+  }
+  return null;
+}
+
 export function buildScoreRows(
   totalBars: number,
   barsPerRow: number,

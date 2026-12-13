@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { MAX_BARS } from '../smf/timing.ts';
 import type { SmfTiming } from '../smf/timing.ts';
-import { buildScoreRows, countScoreBars, sameScoreRows } from './scoreRows.ts';
+import { barCellAt, buildScoreRows, countScoreBars, sameScoreRows } from './scoreRows.ts';
 import type { BarFit } from './scoreRows.ts';
 
 const rows = (barsPerRow: number, ...specs: [number, number][]) =>
@@ -166,5 +166,27 @@ describe('countScoreBars', () => {
 
   test('stops at MAX_BARS for a mark far after the end of the song', () => {
     expect(countScoreBars([0, BAR * 20_000], BAR, timing)).toBe(MAX_BARS);
+  });
+});
+
+describe('barCellAt', () => {
+  const four = [row(1, 4, 4), row(5, 4, 4)];
+
+  test('finds the row and the bar inside it', () => {
+    expect(barCellAt(6.5, four)).toEqual({ row: 1, cell: 2 });
+  });
+
+  test('moves to the next row exactly at a row boundary', () => {
+    expect(barCellAt(4, four)).toEqual({ row: 1, cell: 0 });
+  });
+
+  test('follows rows split into fewer bars', () => {
+    const split = [row(1, 4, 4), row(5, 2, 2), row(7, 2, 2)];
+    expect(barCellAt(6.25, split)).toEqual({ row: 2, cell: 0 });
+  });
+
+  test('returns null outside the rows', () => {
+    expect(barCellAt(-0.5, four)).toBeNull();
+    expect(barCellAt(8, four)).toBeNull();
   });
 });

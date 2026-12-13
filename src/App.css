@@ -1533,6 +1533,8 @@
 
 .lead-sheet {
   position: relative;
+  padding: 0;
+  border: none;
 }
 
 .score-measure {
@@ -1547,6 +1549,8 @@
 }
 
 .score {
+  --score-head-height: 24px;
+  --score-chords-height: 28px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1559,7 +1563,7 @@
 .score-playhead {
   position: absolute;
   top: 24px;
-  bottom: 0;
+  height: calc(1px + var(--score-head-height) + 8px + var(--score-chords-height));
   width: 2px;
   background: var(--accent);
   transform: translateX(-1px);
@@ -1593,7 +1597,6 @@
 }
 
 .score-staff {
-  --score-head-height: 24px;
   position: relative;
   padding: calc(var(--score-head-height) + 8px) 0 8px;
   border: 1px solid var(--border);
@@ -1618,6 +1621,14 @@
 
 .score-bar-cell:last-child {
   border-right: none;
+}
+
+.score-bar-cell--current {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.score-bar-cell--current .score-bar-head {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
 }
 
 .score-bar-head {
@@ -1693,7 +1704,7 @@
 
 .score-chords {
   position: relative;
-  min-height: 28px;
+  min-height: var(--score-chords-height);
 }
 
 .score-chord {
@@ -1745,6 +1756,23 @@
   color: var(--accent);
 }
 
+.score-lyric::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: -4px;
+  left: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.12s linear;
+}
+
+.score-lyric--current::after {
+  opacity: 1;
+}
+
 .score-lyric ruby {
   display: inline-grid;
   justify-items: center;
@@ -1762,6 +1790,20 @@
   color: inherit;
   line-height: 1;
   white-space: nowrap;
+}
+
+@media (min-width: 721px) and (min-height: 501px) {
+  .score {
+    --score-chords-height: 35px;
+  }
+
+  .score-chord {
+    font-size: calc(20px * var(--score-chord-scale, 1));
+  }
+
+  .score-lyric {
+    font-size: calc(15px * var(--score-lyric-scale, 1));
+  }
 }
 
 .settings-dialog {
@@ -2318,11 +2360,6 @@
 
   .settings-tab-label {
     font-size: 12px;
-  }
-
-  .lead-sheet {
-    padding: 0;
-    border: none;
   }
 
   .style-event-row {
