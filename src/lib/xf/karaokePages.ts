@@ -125,6 +125,13 @@ export function resolveKaraokeDisplay(
   return { pageIdx, lineIdx, preview, hidden: false, lineEnded };
 }
 
+export function currentLineIndex(display: KaraokeDisplay, lineCount: number): number | null {
+  if (display.hidden) return null;
+  if (!display.lineEnded) return display.lineIdx;
+  const next = display.lineIdx + 1;
+  return next < lineCount ? next : null;
+}
+
 function revealTick(pages: readonly KaraokePage[], index: number, lead: number): number {
   const page = pages[index]!;
   if (isNonLyricPage(page)) return page.displayTick;
@@ -149,6 +156,15 @@ export function lineAlignment(index: number, lineCount: number): LineAlignment {
 export interface KaraokeRow {
   lineIndices: [number] | [number, number];
   alignment: LineAlignment;
+}
+
+export type LineStatus = 'past' | 'sung' | 'active' | 'waiting' | 'upcoming';
+
+export function pairedLineStatuses(left: LineStatus, right: LineStatus): [LineStatus, LineStatus] {
+  return [
+    left === 'past' ? 'sung' : left,
+    right === 'upcoming' && left !== 'upcoming' ? 'waiting' : right,
+  ];
 }
 
 export function chooseMergedPairs(
@@ -272,6 +288,83 @@ export function splitLongPages(
     });
   });
   return { pages: splitPages, pairs: splitPairs };
+}
+
+const FONT_MAX_RATIO = 0.08;
+const FONT_MIN_RATIO = 0.052;
+const LANE_RATIO = 0.35;
+const LANE_MIN_RATIO = 0.17;
+const LANE_GAP_RATIO = 0.06;
+const ROW_SLOT_EM = 2.2;
+const FIT_TOLERANCE_PX = 0.5;
+
+export interface KaraokePortraitMetrics {
+  fontMax: number;
+  fontMin: number;
+  laneHeight: number;
+  laneGap: number;
+  rowSlot: number;
+  stageHeight: number;
+  fits: boolean;
+}
+
+export function karaokePortraitMetrics(
+  width: number,
+  availableHeight: number,
+  hasLane: boolean,
+): KaraokePortraitMetrics {
+  const fontMin = width * FONT_MIN_RATIO;
+  const laneGap = hasLane ? width * LANE_GAP_RATIO : 0;
+  let laneHeight = hasLane ? width * LANE_RATIO : 0;
+  const rowsEm = MAX_ROWS_PER_PAGE * ROW_SLOT_EM;
+  let fontMax = Math.min(width * FONT_MAX_RATIO, (availableHeight - laneHeight - laneGap) / rowsEm);
+  if (fontMax < fontMin) {
+    fontMax = fontMin;
+    if (hasLane) {
+      laneHeight = Math.min(
+        width * LANE_RATIO,
+        Math.max(width * LANE_MIN_RATIO, availableHeight - laneGap - rowsEm * fontMin),
+      );
+    }
+  }
+  const rowSlot = fontMax * ROW_SLOT_EM;
+  const contentHeight = laneHeight + laneGap + MAX_ROWS_PER_PAGE * rowSlot;
+  return {
+    fontMax,
+    fontMin,
+    laneHeight,
+    laneGap,
+    rowSlot,
+    stageHeight: Math.max(availableHeight, contentHeight),
+    fits: contentHeight <= availableHeight + FIT_TOLERANCE_PX,
+  };
+}
+
+export function pageRowWidths(
+  lines: readonly LyricLine[],
+  pairs: readonly boolean[],
+  lineWidths: ReadonlyMap<LyricLine, number>,
+  gapWidth: number,
+): number[] {
+  const widthOf = (i: number) => {
+    const line = lines[i];
+    return line ? (lineWidths.get(line) ?? 0) : 0;
+  };
+  return buildKaraokeRows(pairs).map(({ lineIndices }) =>
+    lineIndices.reduce((sum, i) => sum + widthOf(i), gapWidth * (lineIndices.length - 1)),
+  );
+}
+
+export function fitPageFontSize(
+  rowWidths: readonly number[],
+  referenceSize: number,
+  availableWidth: number,
+  min: number,
+  max: number,
+): number {
+  const widest = Math.max(0, ...rowWidths);
+  if (widest <= 0) return max;
+  return Math.min(max, Math.max(min, (referenceSize * availableWidth) / widest));
 }
 
 function isNonLyricPage(page: Pick<KaraokePage, 'lines'>): boolean {

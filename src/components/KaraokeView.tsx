@@ -1,21 +1,29 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode, RefObject } from 'react';
-import { bottomAlignedScrollTop } from '../lib/layout/panelCover.ts';
+import type { CSSProperties, ReactNode, RefObject } from 'react';
+import { useMediaQuery } from '../hooks/useMediaQuery.ts';
+import { bottomAlignedScrollTop, PANEL_INSET_CHANGE_EVENT } from '../lib/layout/panelCover.ts';
 import type { PlaybackScheduler } from '../lib/player/scheduler.ts';
 import type { PlaybackSequence } from '../lib/smf/playback.ts';
 import { secondsToTick } from '../lib/smf/playback.ts';
 import {
   buildKaraokeRows,
   chooseMergedPairs,
+  currentLineIndex,
+  fitPageFontSize,
+  karaokePortraitMetrics,
   mergeSingleRowPages,
+  pageRowWidths,
+  pairedLineStatuses,
   resolveKaraokeDisplay,
   splitLongPages,
 } from '../lib/xf/karaokePages.ts';
 import type {
   KaraokeDisplay,
   KaraokePage,
+  KaraokePortraitMetrics,
   KaraokeRow,
   LineAlignment,
+  LineStatus,
 } from '../lib/xf/karaokePages.ts';
 import type { LyricLine, LyricRun, LyricSyllable } from '../lib/xf/lyrics.ts';
 import type { PitchLane } from '../lib/xf/pitchBars.ts';
@@ -25,19 +33,33 @@ import { PitchBarLane } from './PitchBarLane.tsx';
 
 const PREVIEW_LEAD_SECONDS = 1;
 
-type DurationLabels = ReadonlyMap<LyricSyllable, string>;
+const KARAOKE_PORTRAIT_QUERY =
+  '(max-width: 720px) and (min-height: 501px) and (orientation: portrait)';
 
-type LineStatus = 'past' | 'sung' | 'active' | 'upcoming';
+type DurationLabels = ReadonlyMap<LyricSyllable, string>;
 
 interface ResolvedState {
   pages: KaraokePage[];
   display: KaraokeDisplay;
 }
 
-interface MergeState {
+interface MeasureState {
   pages: KaraokePage[];
   pairs: boolean[][];
+  lineWidths: Map<LyricLine, number>;
+  gapWidth: number;
+  referenceSize: number;
+  availableWidth: number;
 }
+
+const EMPTY_MEASURE: MeasureState = {
+  pages: [],
+  pairs: [],
+  lineWidths: new Map(),
+  gapWidth: 0,
+  referenceSize: 0,
+  availableWidth: 0,
+};
 
 interface KaraokeViewProps {
   pages: KaraokePage[];
@@ -68,18 +90,51 @@ export const KaraokeView = memo(function KaraokeView({
   );
 
   const [resolvedState, setResolvedState] = useState<ResolvedState | null>(null);
-  const [mergeState, setMergeState] = useState<MergeState>({ pages: [], pairs: [] });
+  const [measureState, setMeasureState] = useState<MeasureState>(EMPTY_MEASURE);
 
+  const viewRef = useRef<HTMLDivElement | null>(null);
   const screenRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const measureLayerRef = useRef<HTMLDivElement | null>(null);
+  const sizerRef = useRef<HTMLDivElement | null>(null);
+  const lyricsRef = useRef<HTMLDivElement | null>(null);
+
+  const isPortrait = useMediaQuery(KARAOKE_PORTRAIT_QUERY);
+  const [portraitSize, setPortraitSize] = useState<{ width: number; height: number } | null>(null);
+  const hasLane = pitchLane !== null;
+  const metrics = useMemo<KaraokePortraitMetrics | null>(() => {
+    if (!isPortrait || !portraitSize) return null;
+    const m = karaokePortraitMetrics(portraitSize.width, portraitSize.height, hasLane);
+    return m.fits ? m : null;
+  }, [isPortrait, portraitSize, hasLane]);
+  const portraitLayout = metrics !== null;
 
   useLayoutEffect(() => {
+    const sizer = sizerRef.current;
+    if (!isPortrait || !sizer) return;
+    const update = () => {
+      const width = sizer.clientWidth;
+      const height = sizer.offsetHeight;
+      setPortraitSize((prev) =>
+        prev && prev.width === width && prev.height === height ? prev : { width, height },
+      );
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(sizer);
+    return () => {
+      observer.disconnect();
+      setPortraitSize(null);
+    };
+  }, [isPortrait]);
+
+  useLayoutEffect(() => {
+    const view = viewRef.current;
     const screen = screenRef.current;
-    if (!screen) return;
+    if (!view || !screen) return;
     const update = () => {
       const top = screen.getBoundingClientRect().top + window.scrollY;
-      screen.style.setProperty('--karaoke-top', `${top}px`);
+      view.style.setProperty('--karaoke-top', `${top}px`);
     };
     update();
     window.addEventListener('resize', update);
@@ -89,21 +144,29 @@ export const KaraokeView = memo(function KaraokeView({
   useLayoutEffect(() => {
     const screen = screenRef.current;
     if (!screen) return;
-    const observer = new ResizeObserver(() => {
+    const alignAboveCover = () => {
       const cover =
         parseFloat(
           getComputedStyle(document.documentElement).getPropertyValue('--part-panel-cover'),
         ) || 0;
       if (cover <= 0) return;
-      const bottom = screen.getBoundingClientRect().bottom;
+      const target = portraitLayout ? lyricsRef.current : screen;
+      if (!target) return;
+      const bottom = target.getBoundingClientRect().bottom;
       window.scrollTo({
         top: bottomAlignedScrollTop(window.scrollY, bottom, window.innerHeight - cover),
       });
-    });
+    };
+    const observer = new ResizeObserver(alignAboveCover);
     observer.observe(screen);
-    return () => observer.disconnect();
-  }, []);
+    window.addEventListener(PANEL_INSET_CHANGE_EVENT, alignAboveCover);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener(PANEL_INSET_CHANGE_EVENT, alignAboveCover);
+    };
+  }, [portraitLayout]);
 
+  const fontMax = metrics?.fontMax;
   useLayoutEffect(() => {
     const stage = stageRef.current;
     const layer = measureLayerRef.current;
@@ -114,18 +177,32 @@ export const KaraokeView = memo(function KaraokeView({
       const style = getComputedStyle(stage);
       const availableWidth =
         stage.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      const gapWidth =
-        layer.querySelector<HTMLElement>('.karaoke-gap')?.getBoundingClientRect().width ?? 0;
-      const pairs = Array.from(layer.querySelectorAll<HTMLElement>('[data-measure-page]'), (el) =>
-        chooseMergedPairs(
-          Array.from(el.children, (lineEl) => lineEl.getBoundingClientRect().width),
-          gapWidth,
-          availableWidth,
-        ),
+      const gapEl = layer.querySelector<HTMLElement>('.karaoke-gap');
+      const gapWidth = gapEl?.getBoundingClientRect().width ?? 0;
+      const referenceSize = gapEl ? parseFloat(getComputedStyle(gapEl).fontSize) : 0;
+      const lineWidths = new Map<LyricLine, number>();
+      const pairs = Array.from(
+        layer.querySelectorAll<HTMLElement>('[data-measure-page]'),
+        (el, p) => {
+          const widths = Array.from(el.children, (lineEl) => lineEl.getBoundingClientRect().width);
+          pages[p]?.lines.forEach((line, i) => lineWidths.set(line, widths[i] ?? 0));
+          return chooseMergedPairs(widths, gapWidth, availableWidth);
+        },
       );
-      setMergeState((prev) =>
-        prev.pages === pages && samePairs(prev.pairs, pairs) ? prev : { pages, pairs },
-      );
+      setMeasureState((prev) => {
+        if (prev.pages !== pages || !samePairs(prev.pairs, pairs)) {
+          return { pages, pairs, lineWidths, gapWidth, referenceSize, availableWidth };
+        }
+        if (
+          prev.gapWidth === gapWidth &&
+          prev.referenceSize === referenceSize &&
+          prev.availableWidth === availableWidth &&
+          sameWidths(prev.lineWidths, lineWidths)
+        ) {
+          return prev;
+        }
+        return { ...prev, lineWidths, gapWidth, referenceSize, availableWidth };
+      });
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -135,16 +212,32 @@ export const KaraokeView = memo(function KaraokeView({
       cancelled = true;
       observer.disconnect();
     };
-  }, [pages, durationLabels]);
+  }, [pages, durationLabels, fontMax]);
 
+  const measuredPages = measureState.pages;
+  const measuredPairs = measureState.pairs;
   const layout = useMemo(() => {
-    if (mergeState.pages !== pages) {
+    if (measuredPages !== pages) {
       return { pages, pairs: pages.map((page) => page.lines.map(() => false)) };
     }
-    const merged = mergeSingleRowPages(pages, mergeState.pairs);
+    const merged = mergeSingleRowPages(pages, measuredPairs);
     return splitLongPages(merged.pages, merged.pairs);
-  }, [pages, mergeState]);
+  }, [pages, measuredPages, measuredPairs]);
   const displayPages = layout.pages;
+
+  const fontSizes = useMemo(() => {
+    if (!metrics || measureState.pages !== pages) return null;
+    const { lineWidths, gapWidth, referenceSize, availableWidth } = measureState;
+    return layout.pages.map((page, i) =>
+      fitPageFontSize(
+        pageRowWidths(page.lines, layout.pairs[i]!, lineWidths, gapWidth),
+        referenceSize,
+        availableWidth,
+        metrics.fontMin,
+        metrics.fontMax,
+      ),
+    );
+  }, [metrics, measureState, pages, layout]);
 
   let activeState = resolvedState?.pages === displayPages ? resolvedState.display : null;
   if (activeState === null && displayPages.length > 0) {
@@ -181,7 +274,7 @@ export const KaraokeView = memo(function KaraokeView({
     const observer = new ResizeObserver(measure);
     observer.observe(lineEl);
     return () => observer.disconnect();
-  }, [activeState, mergeState]);
+  }, [activeState, layout]);
 
   useEffect(() => {
     if (displayPages.length === 0) return;
@@ -208,12 +301,13 @@ export const KaraokeView = memo(function KaraokeView({
         setResolvedState({ pages: displayPages, display });
       }
 
-      if (!switched) {
+      const currentIdx = currentLineIndex(display, page.lines.length);
+      if (!switched && currentIdx !== null) {
         const fillEl = fillRef.current;
         const metrics = lineMetricsRef.current;
-        if (fillEl && metrics && page.lines[lineIdx]) {
+        if (fillEl && metrics && page.lines[currentIdx]) {
           const widthPx = computeFillWidth(
-            page.lines[lineIdx]!,
+            page.lines[currentIdx]!,
             page,
             displayPages,
             pageIdx,
@@ -238,12 +332,17 @@ export const KaraokeView = memo(function KaraokeView({
   const activePage = displayPages[activePageIdx]!;
   const activeLineIndex = Math.min(activeState.lineIdx, activePage.lines.length - 1);
   const pastLineCount = activeLineIndex + (activeState.lineEnded ? 1 : 0);
+  const currentIdx = currentLineIndex(activeState, activePage.lines.length);
   const nextPage = activeState.preview ? displayPages[activePageIdx + 1] : undefined;
   const rowsOf = (pageIdx: number) => buildKaraokeRows(layout.pairs[pageIdx]!);
 
   return (
-    <div className="card karaoke-view">
-      <div className="karaoke-screen" ref={screenRef}>
+    <div
+      className={portraitLayout ? 'card karaoke-view karaoke-view--portrait' : 'card karaoke-view'}
+      ref={viewRef}
+    >
+      {isPortrait && <div className="karaoke-portrait-sizer" ref={sizerRef} aria-hidden="true" />}
+      <div className="karaoke-screen" ref={screenRef} style={portraitStyle(metrics)}>
         <div className="karaoke-stage" ref={stageRef}>
           <KaraokeMeasureLayer
             pages={pages}
@@ -251,34 +350,38 @@ export const KaraokeView = memo(function KaraokeView({
             layerRef={measureLayerRef}
           />
           {pitchLane && <PitchBarLane lane={pitchLane} sequence={sequence} scheduler={scheduler} />}
-          {nextPage &&
-            rowsOf(activePageIdx + 1)
-              .slice(0, -1)
-              .map((row) => (
+          <div className="karaoke-lyrics" ref={lyricsRef}>
+            {nextPage &&
+              rowsOf(activePageIdx + 1)
+                .slice(0, -1)
+                .map((row) => (
+                  <KaraokeRowView
+                    key={`preview-${rowKey(row)}`}
+                    row={row}
+                    lines={nextPage.lines}
+                    durationLabels={durationLabels}
+                    statusOf={() => 'upcoming'}
+                    fontSize={fontSizes?.[activePageIdx + 1]}
+                    activeLineRef={activeLineRef}
+                    fillRef={fillRef}
+                  />
+                ))}
+            {!activeState.hidden &&
+              rowsOf(activePageIdx).map((row) => (
                 <KaraokeRowView
-                  key={`preview-${rowKey(row)}`}
+                  key={rowKey(row)}
                   row={row}
-                  lines={nextPage.lines}
+                  lines={activePage.lines}
                   durationLabels={durationLabels}
-                  statusOf={() => 'upcoming'}
+                  statusOf={(i) =>
+                    i < pastLineCount ? 'past' : i === currentIdx ? 'active' : 'upcoming'
+                  }
+                  fontSize={fontSizes?.[activePageIdx]}
                   activeLineRef={activeLineRef}
                   fillRef={fillRef}
                 />
               ))}
-          {!activeState.hidden &&
-            rowsOf(activePageIdx).map((row) => (
-              <KaraokeRowView
-                key={rowKey(row)}
-                row={row}
-                lines={activePage.lines}
-                durationLabels={durationLabels}
-                statusOf={(i) =>
-                  i < pastLineCount ? 'past' : i === activeLineIndex ? 'active' : 'upcoming'
-                }
-                activeLineRef={activeLineRef}
-                fillRef={fillRef}
-              />
-            ))}
+          </div>
         </div>
       </div>
     </div>
@@ -315,6 +418,7 @@ function KaraokeRowView({
   lines,
   durationLabels,
   statusOf,
+  fontSize,
   activeLineRef,
   fillRef,
 }: {
@@ -322,6 +426,7 @@ function KaraokeRowView({
   lines: LyricLine[];
   durationLabels: DurationLabels;
   statusOf: (lineIndex: number) => LineStatus;
+  fontSize?: number;
   activeLineRef: RefObject<HTMLDivElement | null>;
   fillRef: RefObject<HTMLSpanElement | null>;
 }) {
@@ -333,21 +438,22 @@ function KaraokeRowView({
         durationLabels={durationLabels}
         alignment={row.alignment}
         status={statusOf(left)}
+        style={fontSizeStyle(fontSize)}
         activeLineRef={activeLineRef}
         fillRef={fillRef}
       />
     );
   }
-  const leftStatus = statusOf(left);
   const rightStatus = statusOf(right);
+  const [leftShown, rightShown] = pairedLineStatuses(statusOf(left), rightStatus);
   let className = `karaoke-row karaoke-row--${row.alignment}`;
   if (rightStatus === 'past') className += ' karaoke-row--past';
   return (
-    <div className={className}>
+    <div className={className} style={fontSizeStyle(fontSize)}>
       <KaraokeLineView
         line={lines[left]!}
         durationLabels={durationLabels}
-        status={leftStatus === 'past' ? 'sung' : leftStatus}
+        status={leftShown}
         activeLineRef={activeLineRef}
         fillRef={fillRef}
       />
@@ -355,7 +461,7 @@ function KaraokeRowView({
       <KaraokeLineView
         line={lines[right]!}
         durationLabels={durationLabels}
-        status={rightStatus}
+        status={rightShown}
         activeLineRef={activeLineRef}
         fillRef={fillRef}
       />
@@ -368,6 +474,7 @@ function KaraokeLineView({
   durationLabels,
   alignment,
   status,
+  style,
   activeLineRef,
   fillRef,
 }: {
@@ -375,6 +482,7 @@ function KaraokeLineView({
   durationLabels: DurationLabels;
   alignment?: LineAlignment;
   status: LineStatus;
+  style?: CSSProperties;
   activeLineRef: RefObject<HTMLDivElement | null>;
   fillRef: RefObject<HTMLSpanElement | null>;
 }) {
@@ -383,8 +491,9 @@ function KaraokeLineView({
   if (alignment) className += ` karaoke-line--${alignment}`;
   if (status === 'past') className += ' karaoke-line--past';
   if (isActive) className += ' karaoke-line--active';
+  if (status === 'upcoming') className += ' karaoke-line--upcoming';
   return (
-    <div className={className} ref={isActive ? activeLineRef : undefined}>
+    <div className={className} style={style} ref={isActive ? activeLineRef : undefined}>
       <span className="karaoke-line-base">{renderLineContent(line, durationLabels)}</span>
       {isActive && (
         <span className="karaoke-line-fill" ref={fillRef} style={{ width: 0 }}>
@@ -414,8 +523,32 @@ function playbackTicks(
   };
 }
 
+function portraitStyle(metrics: KaraokePortraitMetrics | null): CSSProperties | undefined {
+  if (!metrics) return undefined;
+  return {
+    '--karaoke-font-max': `${metrics.fontMax}px`,
+    '--karaoke-lane-height': `${metrics.laneHeight}px`,
+    '--karaoke-lane-gap': `${metrics.laneGap}px`,
+    '--karaoke-row-slot': `${metrics.rowSlot}px`,
+    '--karaoke-stage-height': `${metrics.stageHeight}px`,
+  } as CSSProperties;
+}
+
+function fontSizeStyle(fontSize: number | undefined): CSSProperties | undefined {
+  if (fontSize === undefined) return undefined;
+  return { '--karaoke-font-size': `${fontSize}px` } as CSSProperties;
+}
+
 function rowKey(row: KaraokeRow): number {
   return row.lineIndices[0];
+}
+
+function sameWidths(a: Map<LyricLine, number>, b: Map<LyricLine, number>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [line, width] of a) {
+    if (b.get(line) !== width) return false;
+  }
+  return true;
 }
 
 function samePairs(a: boolean[][], b: boolean[][]): boolean {

@@ -3,12 +3,17 @@ import {
   buildKaraokePages,
   buildKaraokeRows,
   chooseMergedPairs,
+  currentLineIndex,
+  fitPageFontSize,
+  karaokePortraitMetrics,
   lineAlignment,
   mergeSingleRowPages,
+  pageRowWidths,
+  pairedLineStatuses,
   resolveKaraokeDisplay,
   splitLongPages,
 } from './karaokePages.ts';
-import type { KaraokePage } from './karaokePages.ts';
+import type { KaraokeDisplay, KaraokePage } from './karaokePages.ts';
 import { parseKaraoke } from './lyrics.ts';
 import type { ParsedKaraoke, LyricLine, LyricSyllable } from './lyrics.ts';
 import type { RehearsalMessage } from './types.ts';
@@ -372,6 +377,117 @@ describe('resolveKaraokeDisplay', () => {
   });
 });
 
+describe('currentLineIndex', () => {
+  const display = (d: Partial<KaraokeDisplay>): KaraokeDisplay => ({
+    pageIdx: 0,
+    lineIdx: 0,
+    preview: false,
+    hidden: false,
+    lineEnded: false,
+    ...d,
+  });
+
+  test('returns the wiping line while it has not ended', () => {
+    expect(currentLineIndex(display({ lineIdx: 1 }), 3)).toBe(1);
+  });
+
+  test('returns the next line after the current line ended', () => {
+    expect(currentLineIndex(display({ lineIdx: 0, lineEnded: true }), 3)).toBe(1);
+  });
+
+  test('returns null after the last line of the page ended', () => {
+    expect(currentLineIndex(display({ lineIdx: 2, lineEnded: true }), 3)).toBeNull();
+  });
+
+  test('returns null while the page is hidden', () => {
+    expect(currentLineIndex(display({ hidden: true }), 3)).toBeNull();
+  });
+});
+
+describe('karaokePortraitMetrics', () => {
+  test('uses the width-based maximum when the height is enough', () => {
+    const m = karaokePortraitMetrics(400, 800, true);
+    expect(m.fontMax).toBeCloseTo(32);
+    expect(m.fontMin).toBeCloseTo(20.8);
+    expect(m.laneHeight).toBeCloseTo(140);
+    expect(m.laneGap).toBeCloseTo(24);
+    expect(m.rowSlot).toBeCloseTo(70.4);
+    expect(m.stageHeight).toBeCloseTo(800);
+  });
+
+  test('lowers the maximum font size to fit the height', () => {
+    const m = karaokePortraitMetrics(400, 340, true);
+    expect(m.fontMax).toBeCloseTo((340 - 140 - 24) / 6.6);
+    expect(m.laneHeight).toBeCloseTo(140);
+    expect(m.stageHeight).toBeCloseTo(340);
+  });
+
+  test('shrinks the lane after the font size reaches the minimum', () => {
+    const m = karaokePortraitMetrics(400, 300, true);
+    expect(m.fontMax).toBeCloseTo(20.8);
+    expect(m.laneHeight).toBeCloseTo(300 - 24 - 137.28);
+    expect(m.stageHeight).toBeCloseTo(300);
+  });
+
+  test('fits while the minimum layout fits the available height', () => {
+    expect(karaokePortraitMetrics(400, 800, true).fits).toBe(true);
+    expect(karaokePortraitMetrics(400, 300, true).fits).toBe(true);
+    expect(karaokePortraitMetrics(400, 200, true).fits).toBe(false);
+  });
+
+  test('grows the stage past the available height when even the minimum does not fit', () => {
+    const m = karaokePortraitMetrics(400, 200, true);
+    expect(m.fontMax).toBeCloseTo(20.8);
+    expect(m.laneHeight).toBeCloseTo(68);
+    expect(m.stageHeight).toBeCloseTo(68 + 24 + 137.28);
+  });
+
+  test('gives all the height to the lyrics without a lane', () => {
+    const m = karaokePortraitMetrics(400, 300, false);
+    expect(m.fontMax).toBeCloseTo(32);
+    expect(m.laneHeight).toBe(0);
+    expect(m.laneGap).toBe(0);
+    expect(m.stageHeight).toBeCloseTo(300);
+  });
+});
+
+describe('pageRowWidths', () => {
+  test('adds the gap between paired lines', () => {
+    const a = line(0, 480);
+    const b = line(480, 960);
+    const c = line(960, 1440);
+    const widths = new Map([
+      [a, 100],
+      [b, 50],
+      [c, 80],
+    ]);
+    expect(pageRowWidths([a, b, c], [true, false, false], widths, 10)).toEqual([160, 80]);
+  });
+
+  test('counts a line without a measured width as 0', () => {
+    expect(pageRowWidths([line(0, 480)], [false], new Map(), 10)).toEqual([0]);
+  });
+});
+
+describe('fitPageFontSize', () => {
+  test('stops at the maximum', () => {
+    expect(fitPageFontSize([100], 32, 300, 20, 32)).toBe(32);
+  });
+
+  test('fits the widest row', () => {
+    expect(fitPageFontSize([200, 400], 32, 300, 20, 32)).toBe(24);
+  });
+
+  test('stops at the minimum', () => {
+    expect(fitPageFontSize([1000], 32, 300, 20, 32)).toBe(20);
+  });
+
+  test('uses the maximum for an empty page', () => {
+    expect(fitPageFontSize([], 32, 300, 20, 32)).toBe(32);
+    expect(fitPageFontSize([0], 32, 300, 20, 32)).toBe(32);
+  });
+});
+
 describe('mergeSingleRowPages', () => {
   const page = (...lines: LyricLine[]): KaraokePage => ({
     startTick: lines[0]!.tick,
@@ -663,5 +779,19 @@ describe('buildKaraokeRows', () => {
       { lineIndices: [0, 1], alignment: 'left' },
       { lineIndices: [2, 3], alignment: 'right' },
     ]);
+  });
+});
+
+describe('pairedLineStatuses', () => {
+  test('keeps the right line bright while the left line is being sung', () => {
+    expect(pairedLineStatuses('active', 'upcoming')).toEqual(['active', 'waiting']);
+  });
+
+  test('shows the left line fully wiped once the right line starts', () => {
+    expect(pairedLineStatuses('past', 'active')).toEqual(['sung', 'active']);
+  });
+
+  test('dims both lines of a row that has not started', () => {
+    expect(pairedLineStatuses('upcoming', 'upcoming')).toEqual(['upcoming', 'upcoming']);
   });
 });
