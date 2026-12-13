@@ -34,6 +34,7 @@ import { AccidentalText } from './AccidentalText.tsx';
 
 const BARS_PER_ROW = 4;
 const NARROW_BARS_PER_ROW = 2;
+const LARGE_LABELS_QUERY = '(min-width: 721px) and (min-height: 501px)';
 
 const CHORD_PAD = 2;
 const CHORD_GAP = 8;
@@ -103,6 +104,7 @@ export const LeadSheet = memo(function LeadSheet({
 
   const isNarrow = useMediaQuery('(max-width: 720px)');
   const barsPerRow = isNarrow ? NARROW_BARS_PER_ROW : BARS_PER_ROW;
+  const largeLabels = useMediaQuery(LARGE_LABELS_QUERY);
 
   const scoreRef = useRef<HTMLDivElement | null>(null);
   const measureRef = useRef<HTMLDivElement | null>(null);
@@ -132,7 +134,7 @@ export const LeadSheet = memo(function LeadSheet({
       cancelled = true;
       observer.disconnect();
     };
-  }, [chords, renderable, timing, keyShifts, chordDegrees, totalBars]);
+  }, [chords, renderable, timing, keyShifts, chordDegrees, totalBars, largeLabels]);
 
   const builtRows = useMemo<ScoreRowSpec[]>(() => {
     const sectionStartBars = rehearsals.flatMap((r) => tickToBarBeat(r.tick, timing)?.bar ?? []);

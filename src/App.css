@@ -1792,6 +1792,20 @@
   white-space: nowrap;
 }
 
+@media (min-width: 721px) and (min-height: 501px) {
+  .score {
+    --score-chords-height: 35px;
+  }
+
+  .score-chord {
+    font-size: calc(20px * var(--score-chord-scale, 1));
+  }
+
+  .score-lyric {
+    font-size: calc(15px * var(--score-lyric-scale, 1));
+  }
+}
+
 .settings-dialog {
   width: min(440px, calc(100vw - 32px));
   max-width: 100%;
