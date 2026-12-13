@@ -1620,6 +1620,14 @@
   border-right: none;
 }
 
+.score-bar-cell--current {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.score-bar-cell--current .score-bar-head {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+
 .score-bar-head {
   display: flex;
   align-items: center;
