@@ -1941,6 +1941,7 @@
 }
 
 .karaoke-view {
+  position: relative;
   border-color: transparent;
 }
 
@@ -2179,6 +2180,72 @@
   margin-left: -1px;
   background: var(--accent);
   box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+.karaoke-lyrics {
+  display: contents;
+}
+
+.karaoke-portrait-sizer {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  left: 4px;
+  height: calc(100svh - var(--karaoke-top, 0px) - var(--dock-height, 0px) - 32px);
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.karaoke-view--portrait {
+  padding-inline: 4px;
+}
+
+.karaoke-view--portrait .karaoke-screen {
+  width: 100%;
+}
+
+.karaoke-view--portrait .karaoke-stage {
+  --karaoke-font-size: var(--karaoke-font-max);
+  aspect-ratio: auto;
+  height: var(--karaoke-stage-height);
+  justify-content: center;
+  gap: var(--karaoke-lane-gap);
+  padding: 0;
+}
+
+.karaoke-view--portrait .pitch-lane {
+  position: relative;
+  top: auto;
+  left: auto;
+  width: 100%;
+  height: var(--karaoke-lane-height);
+  flex: none;
+}
+
+.karaoke-view--portrait .karaoke-lyrics {
+  display: grid;
+  grid-auto-rows: var(--karaoke-row-slot);
+  align-content: end;
+  height: calc(3 * var(--karaoke-row-slot));
+  flex: none;
+}
+
+.karaoke-view--portrait .karaoke-lyrics > .karaoke-line--left,
+.karaoke-view--portrait .karaoke-lyrics > .karaoke-row--left {
+  align-self: end;
+  justify-self: start;
+}
+
+.karaoke-view--portrait .karaoke-lyrics > .karaoke-line--right,
+.karaoke-view--portrait .karaoke-lyrics > .karaoke-row--right {
+  align-self: end;
+  justify-self: end;
+}
+
+.karaoke-view--portrait .karaoke-lyrics > .karaoke-line--center,
+.karaoke-view--portrait .karaoke-lyrics > .karaoke-row--center {
+  align-self: end;
+  justify-self: center;
 }
 
 @media (max-width: 720px) {

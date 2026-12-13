@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode, RefObject } from 'react';
-import { bottomAlignedScrollTop } from '../lib/layout/panelCover.ts';
+import type { CSSProperties, ReactNode, RefObject } from 'react';
+import { useMediaQuery } from '../hooks/useMediaQuery.ts';
+import { bottomAlignedScrollTop, PANEL_INSET_CHANGE_EVENT } from '../lib/layout/panelCover.ts';
 import type { PlaybackScheduler } from '../lib/player/scheduler.ts';
 import type { PlaybackSequence } from '../lib/smf/playback.ts';
 import { secondsToTick } from '../lib/smf/playback.ts';
@@ -8,6 +9,7 @@ import {
   buildKaraokeRows,
   chooseMergedPairs,
   currentLineIndex,
+  karaokePortraitMetrics,
   mergeSingleRowPages,
   pairedLineStatuses,
   resolveKaraokeDisplay,
@@ -16,6 +18,7 @@ import {
 import type {
   KaraokeDisplay,
   KaraokePage,
+  KaraokePortraitMetrics,
   KaraokeRow,
   LineAlignment,
   LineStatus,
@@ -27,6 +30,9 @@ import { partColorOf } from '../lib/xf/vocalPart.ts';
 import { PitchBarLane } from './PitchBarLane.tsx';
 
 const PREVIEW_LEAD_SECONDS = 1;
+
+const KARAOKE_PORTRAIT_QUERY =
+  '(max-width: 720px) and (min-height: 501px) and (orientation: portrait)';
 
 type DurationLabels = ReadonlyMap<LyricSyllable, string>;
 
@@ -71,16 +77,49 @@ export const KaraokeView = memo(function KaraokeView({
   const [resolvedState, setResolvedState] = useState<ResolvedState | null>(null);
   const [mergeState, setMergeState] = useState<MergeState>({ pages: [], pairs: [] });
 
+  const viewRef = useRef<HTMLDivElement | null>(null);
   const screenRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const measureLayerRef = useRef<HTMLDivElement | null>(null);
+  const sizerRef = useRef<HTMLDivElement | null>(null);
+  const lyricsRef = useRef<HTMLDivElement | null>(null);
+
+  const isPortrait = useMediaQuery(KARAOKE_PORTRAIT_QUERY);
+  const [portraitSize, setPortraitSize] = useState<{ width: number; height: number } | null>(null);
+  const hasLane = pitchLane !== null;
+  const metrics = useMemo<KaraokePortraitMetrics | null>(() => {
+    if (!isPortrait || !portraitSize) return null;
+    const m = karaokePortraitMetrics(portraitSize.width, portraitSize.height, hasLane);
+    return m.fits ? m : null;
+  }, [isPortrait, portraitSize, hasLane]);
+  const portraitLayout = metrics !== null;
 
   useLayoutEffect(() => {
+    const sizer = sizerRef.current;
+    if (!isPortrait || !sizer) return;
+    const update = () => {
+      const width = sizer.clientWidth;
+      const height = sizer.offsetHeight;
+      setPortraitSize((prev) =>
+        prev && prev.width === width && prev.height === height ? prev : { width, height },
+      );
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(sizer);
+    return () => {
+      observer.disconnect();
+      setPortraitSize(null);
+    };
+  }, [isPortrait]);
+
+  useLayoutEffect(() => {
+    const view = viewRef.current;
     const screen = screenRef.current;
-    if (!screen) return;
+    if (!view || !screen) return;
     const update = () => {
       const top = screen.getBoundingClientRect().top + window.scrollY;
-      screen.style.setProperty('--karaoke-top', `${top}px`);
+      view.style.setProperty('--karaoke-top', `${top}px`);
     };
     update();
     window.addEventListener('resize', update);
@@ -90,21 +129,29 @@ export const KaraokeView = memo(function KaraokeView({
   useLayoutEffect(() => {
     const screen = screenRef.current;
     if (!screen) return;
-    const observer = new ResizeObserver(() => {
+    const alignAboveCover = () => {
       const cover =
         parseFloat(
           getComputedStyle(document.documentElement).getPropertyValue('--part-panel-cover'),
         ) || 0;
       if (cover <= 0) return;
-      const bottom = screen.getBoundingClientRect().bottom;
+      const target = portraitLayout ? lyricsRef.current : screen;
+      if (!target) return;
+      const bottom = target.getBoundingClientRect().bottom;
       window.scrollTo({
         top: bottomAlignedScrollTop(window.scrollY, bottom, window.innerHeight - cover),
       });
-    });
+    };
+    const observer = new ResizeObserver(alignAboveCover);
     observer.observe(screen);
-    return () => observer.disconnect();
-  }, []);
+    if (portraitLayout) window.addEventListener(PANEL_INSET_CHANGE_EVENT, alignAboveCover);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener(PANEL_INSET_CHANGE_EVENT, alignAboveCover);
+    };
+  }, [portraitLayout]);
 
+  const fontMax = metrics?.fontMax;
   useLayoutEffect(() => {
     const stage = stageRef.current;
     const layer = measureLayerRef.current;
@@ -136,7 +183,7 @@ export const KaraokeView = memo(function KaraokeView({
       cancelled = true;
       observer.disconnect();
     };
-  }, [pages, durationLabels]);
+  }, [pages, durationLabels, fontMax]);
 
   const layout = useMemo(() => {
     if (mergeState.pages !== pages) {
@@ -245,8 +292,12 @@ export const KaraokeView = memo(function KaraokeView({
   const rowsOf = (pageIdx: number) => buildKaraokeRows(layout.pairs[pageIdx]!);
 
   return (
-    <div className="card karaoke-view">
-      <div className="karaoke-screen" ref={screenRef}>
+    <div
+      className={portraitLayout ? 'card karaoke-view karaoke-view--portrait' : 'card karaoke-view'}
+      ref={viewRef}
+    >
+      {isPortrait && <div className="karaoke-portrait-sizer" ref={sizerRef} aria-hidden="true" />}
+      <div className="karaoke-screen" ref={screenRef} style={portraitStyle(metrics)}>
         <div className="karaoke-stage" ref={stageRef}>
           <KaraokeMeasureLayer
             pages={pages}
@@ -254,34 +305,36 @@ export const KaraokeView = memo(function KaraokeView({
             layerRef={measureLayerRef}
           />
           {pitchLane && <PitchBarLane lane={pitchLane} sequence={sequence} scheduler={scheduler} />}
-          {nextPage &&
-            rowsOf(activePageIdx + 1)
-              .slice(0, -1)
-              .map((row) => (
+          <div className="karaoke-lyrics" ref={lyricsRef}>
+            {nextPage &&
+              rowsOf(activePageIdx + 1)
+                .slice(0, -1)
+                .map((row) => (
+                  <KaraokeRowView
+                    key={`preview-${rowKey(row)}`}
+                    row={row}
+                    lines={nextPage.lines}
+                    durationLabels={durationLabels}
+                    statusOf={() => 'upcoming'}
+                    activeLineRef={activeLineRef}
+                    fillRef={fillRef}
+                  />
+                ))}
+            {!activeState.hidden &&
+              rowsOf(activePageIdx).map((row) => (
                 <KaraokeRowView
-                  key={`preview-${rowKey(row)}`}
+                  key={rowKey(row)}
                   row={row}
-                  lines={nextPage.lines}
+                  lines={activePage.lines}
                   durationLabels={durationLabels}
-                  statusOf={() => 'upcoming'}
+                  statusOf={(i) =>
+                    i < pastLineCount ? 'past' : i === currentIdx ? 'active' : 'upcoming'
+                  }
                   activeLineRef={activeLineRef}
                   fillRef={fillRef}
                 />
               ))}
-          {!activeState.hidden &&
-            rowsOf(activePageIdx).map((row) => (
-              <KaraokeRowView
-                key={rowKey(row)}
-                row={row}
-                lines={activePage.lines}
-                durationLabels={durationLabels}
-                statusOf={(i) =>
-                  i < pastLineCount ? 'past' : i === currentIdx ? 'active' : 'upcoming'
-                }
-                activeLineRef={activeLineRef}
-                fillRef={fillRef}
-              />
-            ))}
+          </div>
         </div>
       </div>
     </div>
@@ -416,6 +469,17 @@ function playbackTicks(
       sequence,
     ),
   };
+}
+
+function portraitStyle(metrics: KaraokePortraitMetrics | null): CSSProperties | undefined {
+  if (!metrics) return undefined;
+  return {
+    '--karaoke-font-max': `${metrics.fontMax}px`,
+    '--karaoke-lane-height': `${metrics.laneHeight}px`,
+    '--karaoke-lane-gap': `${metrics.laneGap}px`,
+    '--karaoke-row-slot': `${metrics.rowSlot}px`,
+    '--karaoke-stage-height': `${metrics.stageHeight}px`,
+  } as CSSProperties;
 }
 
 function rowKey(row: KaraokeRow): number {
