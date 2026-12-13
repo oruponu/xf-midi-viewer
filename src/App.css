@@ -1964,7 +1964,6 @@
 
 .karaoke-stage {
   --karaoke-font-size: 5.2cqi;
-  --karaoke-ruby-size: 2.6cqi;
   position: relative;
   box-sizing: border-box;
   aspect-ratio: 16 / 9;
@@ -2092,7 +2091,7 @@
 .karaoke-line ruby rt {
   align-self: start;
   transform: translateY(calc(-100% + 0.5cqi));
-  font-size: var(--karaoke-ruby-size);
+  font-size: calc(var(--karaoke-font-size) / 2);
   line-height: 1;
   color: inherit;
   white-space: nowrap;
