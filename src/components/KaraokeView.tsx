@@ -144,7 +144,7 @@ export const KaraokeView = memo(function KaraokeView({
     };
     const observer = new ResizeObserver(alignAboveCover);
     observer.observe(screen);
-    if (portraitLayout) window.addEventListener(PANEL_INSET_CHANGE_EVENT, alignAboveCover);
+    window.addEventListener(PANEL_INSET_CHANGE_EVENT, alignAboveCover);
     return () => {
       observer.disconnect();
       window.removeEventListener(PANEL_INSET_CHANGE_EVENT, alignAboveCover);
