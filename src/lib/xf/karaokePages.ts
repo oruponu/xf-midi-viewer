@@ -296,6 +296,7 @@ const LANE_RATIO = 0.35;
 const LANE_MIN_RATIO = 0.17;
 const LANE_GAP_RATIO = 0.06;
 const ROW_SLOT_EM = 2.2;
+const FIT_TOLERANCE_PX = 0.5;
 
 export interface KaraokePortraitMetrics {
   fontMax: number;
@@ -304,6 +305,7 @@ export interface KaraokePortraitMetrics {
   laneGap: number;
   rowSlot: number;
   stageHeight: number;
+  fits: boolean;
 }
 
 export function karaokePortraitMetrics(
@@ -326,13 +328,15 @@ export function karaokePortraitMetrics(
     }
   }
   const rowSlot = fontMax * ROW_SLOT_EM;
+  const contentHeight = laneHeight + laneGap + MAX_ROWS_PER_PAGE * rowSlot;
   return {
     fontMax,
     fontMin,
     laneHeight,
     laneGap,
     rowSlot,
-    stageHeight: Math.max(availableHeight, laneHeight + laneGap + MAX_ROWS_PER_PAGE * rowSlot),
+    stageHeight: Math.max(availableHeight, contentHeight),
+    fits: contentHeight <= availableHeight + FIT_TOLERANCE_PX,
   };
 }
 

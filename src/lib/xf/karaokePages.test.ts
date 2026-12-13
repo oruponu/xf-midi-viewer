@@ -427,6 +427,12 @@ describe('karaokePortraitMetrics', () => {
     expect(m.stageHeight).toBeCloseTo(300);
   });
 
+  test('fits while the minimum layout fits the available height', () => {
+    expect(karaokePortraitMetrics(400, 800, true).fits).toBe(true);
+    expect(karaokePortraitMetrics(400, 300, true).fits).toBe(true);
+    expect(karaokePortraitMetrics(400, 200, true).fits).toBe(false);
+  });
+
   test('grows the stage past the available height when even the minimum does not fit', () => {
     const m = karaokePortraitMetrics(400, 200, true);
     expect(m.fontMax).toBeCloseTo(20.8);
