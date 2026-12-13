@@ -3,12 +3,14 @@ import {
   buildKaraokePages,
   buildKaraokeRows,
   chooseMergedPairs,
+  currentLineIndex,
   lineAlignment,
   mergeSingleRowPages,
+  pairedLineStatuses,
   resolveKaraokeDisplay,
   splitLongPages,
 } from './karaokePages.ts';
-import type { KaraokePage } from './karaokePages.ts';
+import type { KaraokeDisplay, KaraokePage } from './karaokePages.ts';
 import { parseKaraoke } from './lyrics.ts';
 import type { ParsedKaraoke, LyricLine, LyricSyllable } from './lyrics.ts';
 import type { RehearsalMessage } from './types.ts';
@@ -372,6 +374,33 @@ describe('resolveKaraokeDisplay', () => {
   });
 });
 
+describe('currentLineIndex', () => {
+  const display = (d: Partial<KaraokeDisplay>): KaraokeDisplay => ({
+    pageIdx: 0,
+    lineIdx: 0,
+    preview: false,
+    hidden: false,
+    lineEnded: false,
+    ...d,
+  });
+
+  test('returns the wiping line while it has not ended', () => {
+    expect(currentLineIndex(display({ lineIdx: 1 }), 3)).toBe(1);
+  });
+
+  test('returns the next line after the current line ended', () => {
+    expect(currentLineIndex(display({ lineIdx: 0, lineEnded: true }), 3)).toBe(1);
+  });
+
+  test('returns null after the last line of the page ended', () => {
+    expect(currentLineIndex(display({ lineIdx: 2, lineEnded: true }), 3)).toBeNull();
+  });
+
+  test('returns null while the page is hidden', () => {
+    expect(currentLineIndex(display({ hidden: true }), 3)).toBeNull();
+  });
+});
+
 describe('mergeSingleRowPages', () => {
   const page = (...lines: LyricLine[]): KaraokePage => ({
     startTick: lines[0]!.tick,
@@ -663,5 +692,19 @@ describe('buildKaraokeRows', () => {
       { lineIndices: [0, 1], alignment: 'left' },
       { lineIndices: [2, 3], alignment: 'right' },
     ]);
+  });
+});
+
+describe('pairedLineStatuses', () => {
+  test('keeps the right line bright while the left line is being sung', () => {
+    expect(pairedLineStatuses('active', 'upcoming')).toEqual(['active', 'waiting']);
+  });
+
+  test('shows the left line fully wiped once the right line starts', () => {
+    expect(pairedLineStatuses('past', 'active')).toEqual(['sung', 'active']);
+  });
+
+  test('dims both lines of a row that has not started', () => {
+    expect(pairedLineStatuses('upcoming', 'upcoming')).toEqual(['upcoming', 'upcoming']);
   });
 });

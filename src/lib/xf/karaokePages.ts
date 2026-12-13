@@ -125,6 +125,13 @@ export function resolveKaraokeDisplay(
   return { pageIdx, lineIdx, preview, hidden: false, lineEnded };
 }
 
+export function currentLineIndex(display: KaraokeDisplay, lineCount: number): number | null {
+  if (display.hidden) return null;
+  if (!display.lineEnded) return display.lineIdx;
+  const next = display.lineIdx + 1;
+  return next < lineCount ? next : null;
+}
+
 function revealTick(pages: readonly KaraokePage[], index: number, lead: number): number {
   const page = pages[index]!;
   if (isNonLyricPage(page)) return page.displayTick;
@@ -149,6 +156,15 @@ export function lineAlignment(index: number, lineCount: number): LineAlignment {
 export interface KaraokeRow {
   lineIndices: [number] | [number, number];
   alignment: LineAlignment;
+}
+
+export type LineStatus = 'past' | 'sung' | 'active' | 'waiting' | 'upcoming';
+
+export function pairedLineStatuses(left: LineStatus, right: LineStatus): [LineStatus, LineStatus] {
+  return [
+    left === 'past' ? 'sung' : left,
+    right === 'upcoming' && left !== 'upcoming' ? 'waiting' : right,
+  ];
 }
 
 export function chooseMergedPairs(
