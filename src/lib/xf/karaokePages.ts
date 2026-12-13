@@ -290,6 +290,52 @@ export function splitLongPages(
   return { pages: splitPages, pairs: splitPairs };
 }
 
+const FONT_MAX_RATIO = 0.08;
+const FONT_MIN_RATIO = 0.052;
+const LANE_RATIO = 0.35;
+const LANE_MIN_RATIO = 0.17;
+const LANE_GAP_RATIO = 0.06;
+const ROW_SLOT_EM = 2.2;
+
+export interface KaraokePortraitMetrics {
+  fontMax: number;
+  fontMin: number;
+  laneHeight: number;
+  laneGap: number;
+  rowSlot: number;
+  stageHeight: number;
+}
+
+export function karaokePortraitMetrics(
+  width: number,
+  availableHeight: number,
+  hasLane: boolean,
+): KaraokePortraitMetrics {
+  const fontMin = width * FONT_MIN_RATIO;
+  const laneGap = hasLane ? width * LANE_GAP_RATIO : 0;
+  let laneHeight = hasLane ? width * LANE_RATIO : 0;
+  const rowsEm = MAX_ROWS_PER_PAGE * ROW_SLOT_EM;
+  let fontMax = Math.min(width * FONT_MAX_RATIO, (availableHeight - laneHeight - laneGap) / rowsEm);
+  if (fontMax < fontMin) {
+    fontMax = fontMin;
+    if (hasLane) {
+      laneHeight = Math.min(
+        width * LANE_RATIO,
+        Math.max(width * LANE_MIN_RATIO, availableHeight - laneGap - rowsEm * fontMin),
+      );
+    }
+  }
+  const rowSlot = fontMax * ROW_SLOT_EM;
+  return {
+    fontMax,
+    fontMin,
+    laneHeight,
+    laneGap,
+    rowSlot,
+    stageHeight: Math.max(availableHeight, laneHeight + laneGap + MAX_ROWS_PER_PAGE * rowSlot),
+  };
+}
+
 function isNonLyricPage(page: Pick<KaraokePage, 'lines'>): boolean {
   return page.lines.every((line) => line.syllables.every((syl) => syl.vocalPart === 'nonLyric'));
 }

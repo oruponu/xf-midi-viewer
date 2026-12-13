@@ -4,6 +4,7 @@ import {
   buildKaraokeRows,
   chooseMergedPairs,
   currentLineIndex,
+  karaokePortraitMetrics,
   lineAlignment,
   mergeSingleRowPages,
   pairedLineStatuses,
@@ -398,6 +399,47 @@ describe('currentLineIndex', () => {
 
   test('returns null while the page is hidden', () => {
     expect(currentLineIndex(display({ hidden: true }), 3)).toBeNull();
+  });
+});
+
+describe('karaokePortraitMetrics', () => {
+  test('uses the width-based maximum when the height is enough', () => {
+    const m = karaokePortraitMetrics(400, 800, true);
+    expect(m.fontMax).toBeCloseTo(32);
+    expect(m.fontMin).toBeCloseTo(20.8);
+    expect(m.laneHeight).toBeCloseTo(140);
+    expect(m.laneGap).toBeCloseTo(24);
+    expect(m.rowSlot).toBeCloseTo(70.4);
+    expect(m.stageHeight).toBeCloseTo(800);
+  });
+
+  test('lowers the maximum font size to fit the height', () => {
+    const m = karaokePortraitMetrics(400, 340, true);
+    expect(m.fontMax).toBeCloseTo((340 - 140 - 24) / 6.6);
+    expect(m.laneHeight).toBeCloseTo(140);
+    expect(m.stageHeight).toBeCloseTo(340);
+  });
+
+  test('shrinks the lane after the font size reaches the minimum', () => {
+    const m = karaokePortraitMetrics(400, 300, true);
+    expect(m.fontMax).toBeCloseTo(20.8);
+    expect(m.laneHeight).toBeCloseTo(300 - 24 - 137.28);
+    expect(m.stageHeight).toBeCloseTo(300);
+  });
+
+  test('grows the stage past the available height when even the minimum does not fit', () => {
+    const m = karaokePortraitMetrics(400, 200, true);
+    expect(m.fontMax).toBeCloseTo(20.8);
+    expect(m.laneHeight).toBeCloseTo(68);
+    expect(m.stageHeight).toBeCloseTo(68 + 24 + 137.28);
+  });
+
+  test('gives all the height to the lyrics without a lane', () => {
+    const m = karaokePortraitMetrics(400, 300, false);
+    expect(m.fontMax).toBeCloseTo(32);
+    expect(m.laneHeight).toBe(0);
+    expect(m.laneGap).toBe(0);
+    expect(m.stageHeight).toBeCloseTo(300);
   });
 });
 
