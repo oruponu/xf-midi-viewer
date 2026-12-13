@@ -1832,6 +1832,10 @@
   .score-lyric {
     font-size: calc(15px * var(--score-lyric-scale, 1));
   }
+
+  .karaoke-stream {
+    font-size: 26px;
+  }
 }
 
 .settings-dialog {
