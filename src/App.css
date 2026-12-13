@@ -830,8 +830,6 @@
   backdrop-filter: blur(18px) saturate(150%);
   -webkit-backdrop-filter: blur(18px) saturate(150%);
   border-top: 1px solid var(--border);
-  box-shadow: 0 -16px 32px -20px
-    color-mix(in srgb, var(--text-h) 35%, transparent);
 }
 
 .player-dock-inner {
