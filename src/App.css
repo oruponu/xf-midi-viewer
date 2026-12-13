@@ -1393,6 +1393,9 @@
 .karaoke-stream {
   display: grid;
   grid-template-columns: auto 1fr;
+  width: max-content;
+  max-width: 100%;
+  margin-inline: auto;
   column-gap: 12px;
   row-gap: 4px;
 }
