@@ -1373,8 +1373,12 @@
 }
 
 .lyric {
+  padding-bottom: 0.125em;
+  background: linear-gradient(var(--accent), var(--accent)) no-repeat left bottom / 100% 0;
   color: var(--text-h);
-  transition: color 0.12s linear;
+  transition:
+    color 0.12s linear,
+    background-size 0.12s linear;
 }
 
 .lyric--passed {
@@ -1382,10 +1386,8 @@
 }
 
 .lyric--active {
+  background-size: 100% 2px;
   color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  border-radius: var(--radius-sm);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 .karaoke-stream {
