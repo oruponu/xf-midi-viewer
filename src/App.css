@@ -1365,6 +1365,10 @@
   font-size: 13px;
 }
 
+.lyrics-view {
+  border: none;
+}
+
 .karaoke-stream {
   font-size: 16px;
   line-height: 1.9;
@@ -1373,8 +1377,12 @@
 }
 
 .lyric {
+  padding-bottom: 0.125em;
+  background: linear-gradient(var(--accent), var(--accent)) no-repeat left bottom / 100% 0;
   color: var(--text-h);
-  transition: color 0.12s linear;
+  transition:
+    color 0.12s linear,
+    background-size 0.12s linear;
 }
 
 .lyric--passed {
@@ -1382,21 +1390,41 @@
 }
 
 .lyric--active {
+  background-size: 100% 2px;
   color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  border-radius: var(--radius-sm);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 .karaoke-stream {
   display: grid;
   grid-template-columns: auto 1fr;
+  width: max-content;
+  max-width: 100%;
+  margin-inline: auto;
   column-gap: 12px;
   row-gap: 4px;
 }
 
 .karaoke-badge-cell {
   line-height: inherit;
+}
+
+.lyrics-line {
+  position: relative;
+}
+
+.lyrics-line--current::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0.27em;
+  left: -9px;
+  width: 3px;
+  border-radius: 1.5px;
+  background: var(--accent);
+}
+
+.lyrics-line--current .lyric--passed {
+  color: var(--accent);
 }
 
 .karaoke-section-break {
@@ -1803,6 +1831,10 @@
 
   .score-lyric {
     font-size: calc(15px * var(--score-lyric-scale, 1));
+  }
+
+  .karaoke-stream {
+    font-size: 26px;
   }
 }
 

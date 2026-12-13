@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import { usePlaybackPosition } from '../hooks/usePlaybackPosition.ts';
 import { centeredScrollTop, PANEL_INSET_CHANGE_EVENT } from '../lib/layout/panelCover.ts';
@@ -15,7 +15,9 @@ import { songHeading } from '../lib/songHeading.ts';
 import type { FileSummary } from '../lib/songLoader.ts';
 import { formatStyleDetail } from '../lib/xf/format.ts';
 import { computeKaraokeSectionBreaks } from '../lib/xf/lyricSections.ts';
-import type { LyricRun, LyricSyllable, LyricToken, ParsedKaraoke } from '../lib/xf/lyrics.ts';
+import type { LyricRun, LyricSyllable, ParsedKaraoke } from '../lib/xf/lyrics.ts';
+import { buildLyricsTabBlocks } from '../lib/xf/lyricsTabBlocks.ts';
+import type { LyricsTabItem } from '../lib/xf/lyricsTabBlocks.ts';
 import type {
   ChordMessage,
   RehearsalMessage,
@@ -450,18 +452,15 @@ function KaraokeSection({
   sequence: PlaybackSequence;
   autoScroll: boolean;
 }) {
-  const { replaceWithDivider, dividerBefore } = computeKaraokeSectionBreaks(
-    parsed.tokens,
-    rehearsals,
-  );
+  const blocks = useMemo(() => {
+    const { replaceWithDivider, dividerBefore } = computeKaraokeSectionBreaks(
+      parsed.tokens,
+      rehearsals,
+    );
+    return buildLyricsTabBlocks(parsed.tokens, replaceWithDivider, dividerBefore);
+  }, [parsed.tokens, rehearsals]);
   const activeSyllableIndex = usePlaybackPosition(scheduler, (seconds) =>
     findActiveSyllableIndex(parsed.syllables, secondsToTick(seconds, sequence)),
-  );
-  const blocks = buildKaraokeBlocks(
-    parsed.tokens,
-    replaceWithDivider,
-    dividerBefore,
-    activeSyllableIndex,
   );
   const streamRef = useRef<HTMLDivElement>(null);
   const mountedRef = useRef(false);
@@ -484,7 +483,7 @@ function KaraokeSection({
   }, [autoScroll]);
 
   return (
-    <div className="card">
+    <div className="card lyrics-view">
       {blocks.length > 0 && (
         <div className="karaoke-stream" ref={streamRef}>
           {blocks.flatMap((block, idx) => {
@@ -500,7 +499,19 @@ function KaraokeSection({
                 )}
               </div>,
               <div key={`lc-${idx}`} className="karaoke-lyric-cell">
-                {block.tokens}
+                {block.lines.map((line) => (
+                  <div
+                    key={line.key}
+                    className={
+                      line.firstSyllable <= activeSyllableIndex &&
+                      activeSyllableIndex <= line.lastSyllable
+                        ? 'lyrics-line lyrics-line--current'
+                        : 'lyrics-line'
+                    }
+                  >
+                    {line.items.map((item) => renderLyricsTabItem(item, activeSyllableIndex))}
+                  </div>
+                ))}
               </div>,
             ];
           })}
@@ -509,9 +520,6 @@ function KaraokeSection({
     </div>
   );
 }
-
-type KaraokeBlock =
-  { kind: 'divider' } | { kind: 'lyrics'; part: VocalPart | null; tokens: ReactNode[] };
 
 function scrollToCenter(el: Element, behavior: ScrollBehavior): void {
   // WebKit's scrollIntoView targets a different box for spans containing ruby.
@@ -529,84 +537,6 @@ function scrollToCenter(el: Element, behavior: ScrollBehavior): void {
     ),
     behavior,
   });
-}
-
-function buildKaraokeBlocks(
-  tokens: LyricToken[],
-  replaceWithDivider: Set<number>,
-  dividerBefore: Set<number>,
-  activeSyllableIndex: number,
-): KaraokeBlock[] {
-  const blocks: KaraokeBlock[] = [];
-  let pendingPart: VocalPart | null = null;
-  let activePart: VocalPart | null = null;
-  let displayedPart: VocalPart | null = null;
-  let currentContent: ReactNode[] = [];
-  let lastEmitted: 'br' | 'inline' | null = null;
-  let syllableCounter = 0;
-
-  const flushLyrics = (): void => {
-    if (lastEmitted === 'br') {
-      currentContent.pop();
-    }
-    if (currentContent.length > 0) {
-      const partForBlock = activePart !== null && activePart !== displayedPart ? activePart : null;
-      blocks.push({
-        kind: 'lyrics',
-        part: partForBlock,
-        tokens: currentContent,
-      });
-      if (partForBlock !== null) {
-        displayedPart = partForBlock;
-      }
-    }
-    currentContent = [];
-    lastEmitted = null;
-  };
-
-  for (let i = 0; i < tokens.length; i += 1) {
-    const tok = tokens[i]!;
-
-    if (dividerBefore.has(i)) {
-      flushLyrics();
-      blocks.push({ kind: 'divider' });
-    }
-
-    if (replaceWithDivider.has(i)) {
-      flushLyrics();
-      blocks.push({ kind: 'divider' });
-      continue;
-    }
-
-    if (tok.kind === 'vocalPart') {
-      pendingPart = tok.part;
-      continue;
-    }
-
-    if (tok.kind === 'lineBreak' || tok.kind === 'pageBreak') {
-      if (lastEmitted === null || lastEmitted === 'br') continue;
-      currentContent.push(<br key={i} />);
-      lastEmitted = 'br';
-      continue;
-    }
-
-    if (tok.kind === 'syllable' && pendingPart !== activePart) {
-      flushLyrics();
-      activePart = pendingPart;
-    }
-
-    const isSyllable = tok.kind === 'syllable';
-    const isActiveSyllable = isSyllable && syllableCounter === activeSyllableIndex;
-    const isPassedSyllable = isSyllable && syllableCounter <= activeSyllableIndex;
-    currentContent.push(renderToken(tok, i, isPassedSyllable, isActiveSyllable));
-    if (isSyllable) {
-      lastEmitted = 'inline';
-      syllableCounter += 1;
-    }
-  }
-
-  flushLyrics();
-  return blocks;
 }
 
 function KaraokeHeaderInfo({ header }: { header: XfLyricsHeader }) {
@@ -631,29 +561,16 @@ function KaraokeMetaSection({ header }: { header: XfLyricsHeader }) {
   );
 }
 
-function renderToken(
-  tok: Exclude<LyricToken, { kind: 'vocalPart' }>,
-  index: number,
-  isPassed: boolean,
-  isActive: boolean,
-): ReactNode {
-  switch (tok.kind) {
-    case 'syllable': {
-      let className = 'lyric';
-      if (isPassed) className += ' lyric--passed';
-      if (isActive) className += ' lyric--active';
-      return (
-        <span key={index} className={className}>
-          {tok.runs.map((run, j) => renderRun(run, j))}
-        </span>
-      );
-    }
-    case 'lineBreak':
-    case 'pageBreak':
-      return <br key={index} />;
-    case 'subBreak':
-      return <wbr key={index} />;
-  }
+function renderLyricsTabItem(item: LyricsTabItem, activeSyllableIndex: number): ReactNode {
+  if (item.kind === 'subBreak') return <wbr key={item.key} />;
+  let className = 'lyric';
+  if (item.syllableIndex <= activeSyllableIndex) className += ' lyric--passed';
+  if (item.syllableIndex === activeSyllableIndex) className += ' lyric--active';
+  return (
+    <span key={item.key} className={className}>
+      {item.runs.map((run, j) => renderRun(run, j))}
+    </span>
+  );
 }
 
 function findActiveSyllableIndex(syllables: LyricSyllable[], activeTick: number | null): number {
