@@ -1940,6 +1940,10 @@
   color: var(--text);
 }
 
+.karaoke-view {
+  border-color: transparent;
+}
+
 .karaoke-screen {
   container-type: inline-size;
   width: min(
