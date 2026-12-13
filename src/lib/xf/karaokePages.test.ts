@@ -4,9 +4,11 @@ import {
   buildKaraokeRows,
   chooseMergedPairs,
   currentLineIndex,
+  fitPageFontSize,
   karaokePortraitMetrics,
   lineAlignment,
   mergeSingleRowPages,
+  pageRowWidths,
   pairedLineStatuses,
   resolveKaraokeDisplay,
   splitLongPages,
@@ -446,6 +448,43 @@ describe('karaokePortraitMetrics', () => {
     expect(m.laneHeight).toBe(0);
     expect(m.laneGap).toBe(0);
     expect(m.stageHeight).toBeCloseTo(300);
+  });
+});
+
+describe('pageRowWidths', () => {
+  test('adds the gap between paired lines', () => {
+    const a = line(0, 480);
+    const b = line(480, 960);
+    const c = line(960, 1440);
+    const widths = new Map([
+      [a, 100],
+      [b, 50],
+      [c, 80],
+    ]);
+    expect(pageRowWidths([a, b, c], [true, false, false], widths, 10)).toEqual([160, 80]);
+  });
+
+  test('counts a line without a measured width as 0', () => {
+    expect(pageRowWidths([line(0, 480)], [false], new Map(), 10)).toEqual([0]);
+  });
+});
+
+describe('fitPageFontSize', () => {
+  test('stops at the maximum', () => {
+    expect(fitPageFontSize([100], 32, 300, 20, 32)).toBe(32);
+  });
+
+  test('fits the widest row', () => {
+    expect(fitPageFontSize([200, 400], 32, 300, 20, 32)).toBe(24);
+  });
+
+  test('stops at the minimum', () => {
+    expect(fitPageFontSize([1000], 32, 300, 20, 32)).toBe(20);
+  });
+
+  test('uses the maximum for an empty page', () => {
+    expect(fitPageFontSize([], 32, 300, 20, 32)).toBe(32);
+    expect(fitPageFontSize([0], 32, 300, 20, 32)).toBe(32);
   });
 });
 

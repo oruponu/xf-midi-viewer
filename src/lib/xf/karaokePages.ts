@@ -340,6 +340,33 @@ export function karaokePortraitMetrics(
   };
 }
 
+export function pageRowWidths(
+  lines: readonly LyricLine[],
+  pairs: readonly boolean[],
+  lineWidths: ReadonlyMap<LyricLine, number>,
+  gapWidth: number,
+): number[] {
+  const widthOf = (i: number) => {
+    const line = lines[i];
+    return line ? (lineWidths.get(line) ?? 0) : 0;
+  };
+  return buildKaraokeRows(pairs).map(({ lineIndices }) =>
+    lineIndices.reduce((sum, i) => sum + widthOf(i), gapWidth * (lineIndices.length - 1)),
+  );
+}
+
+export function fitPageFontSize(
+  rowWidths: readonly number[],
+  referenceSize: number,
+  availableWidth: number,
+  min: number,
+  max: number,
+): number {
+  const widest = Math.max(0, ...rowWidths);
+  if (widest <= 0) return max;
+  return Math.min(max, Math.max(min, (referenceSize * availableWidth) / widest));
+}
+
 function isNonLyricPage(page: Pick<KaraokePage, 'lines'>): boolean {
   return page.lines.every((line) => line.syllables.every((syl) => syl.vocalPart === 'nonLyric'));
 }
