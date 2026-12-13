@@ -1399,6 +1399,10 @@
   line-height: inherit;
 }
 
+.lyrics-line {
+  position: relative;
+}
+
 .karaoke-section-break {
   grid-column: 1 / -1;
   border: none;
