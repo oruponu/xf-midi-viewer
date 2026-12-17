@@ -11,6 +11,7 @@ import { PartPanel } from './components/PartPanel.tsx';
 import { PlaybackPanel } from './components/PlaybackPanel.tsx';
 import { SettingsDialog } from './components/SettingsDialog.tsx';
 import { SongLibrary, SongLibraryHead, SongLibraryNotice } from './components/SongLibrary.tsx';
+import { StartDemo } from './components/StartDemo.tsx';
 import { useFailureNotice } from './hooks/useFailureNotice.ts';
 import { useLibrary } from './hooks/useLibrary.ts';
 import { useMediaQuery } from './hooks/useMediaQuery.ts';
@@ -345,6 +346,7 @@ function App() {
             </div>
             <p className="empty-state-note">フォルダを選択すると、曲の一覧から開けます。</p>
             <p className="empty-state-formats">対応形式: {MIDI_EXTENSIONS.join(' ')}</p>
+            <StartDemo />
           </section>
         )}
 

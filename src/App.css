@@ -173,7 +173,7 @@
 }
 
 .empty-state {
-  width: min(560px, 100%);
+  width: min(780px, 100%);
   margin: 48px auto 0;
   display: flex;
   flex-direction: column;
@@ -186,6 +186,14 @@
 .empty-state .song-library-notice {
   box-sizing: border-box;
   width: min(560px, 100%);
+}
+
+.empty-state-headline,
+.empty-state-description,
+.empty-state-actions,
+.empty-state-note,
+.empty-state-formats {
+  max-width: 560px;
 }
 
 .empty-state-description,
@@ -323,6 +331,115 @@
 @media (max-width: 720px), (max-height: 500px) {
   .empty-state-headline {
     font-size: 22px;
+  }
+}
+
+.start-demo {
+  width: min(780px, 100%);
+  margin-block: 16px;
+  display: flex;
+}
+
+.start-demo-bar {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 10px 14px 12px;
+  border-left: 1px solid var(--border);
+  border-top: 2px solid transparent;
+  text-align: left;
+}
+
+.start-demo-bar:last-child {
+  border-right: 1px solid var(--border);
+}
+
+.start-demo-bar[data-state='current'] {
+  position: relative;
+  border-top-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.start-demo-chord {
+  display: block;
+  width: fit-content;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 30px;
+  color: var(--text-h);
+}
+
+.start-demo-bar[data-state='passed'] .start-demo-chord {
+  color: var(--text);
+}
+
+.start-demo-bar[data-state='current'] .start-demo-chord {
+  color: var(--accent);
+}
+
+.start-demo-pitch,
+.start-demo-lyrics {
+  display: grid;
+  column-gap: 6px;
+}
+
+.start-demo-pitch {
+  position: relative;
+  height: 32px;
+  margin-block: 8px;
+}
+
+.start-demo-note {
+  align-self: start;
+  height: 5px;
+  margin-top: calc((6 - var(--pitch)) * 27px / 6);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--text) 45%, transparent);
+}
+
+.start-demo-note--sung {
+  background: var(--part-base);
+}
+
+/* Spans from the current bar's top border (pitch margin 8 + chord line 30 + bar padding 10 + border 2) */
+.start-demo-cursor {
+  position: absolute;
+  top: -50px;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  background: var(--accent);
+}
+
+.start-demo-lyrics {
+  font-size: 16px;
+  justify-items: start;
+}
+
+.start-demo-syllable {
+  color: var(--text-h);
+}
+
+.start-demo-syllable--sung {
+  color: var(--text);
+}
+
+.start-demo-syllable--current {
+  color: var(--accent);
+  text-decoration-line: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.25em;
+}
+
+/* Narrow bars put the cursor through the chord name, so it stays in the pitch row */
+@media (max-width: 720px) {
+  .start-demo-cursor {
+    top: 0;
+  }
+}
+
+@media (max-width: 480px) {
+  .start-demo-bar--lead {
+    display: none;
   }
 }
 
