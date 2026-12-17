@@ -192,7 +192,14 @@
 .empty-state-note {
   margin: 0;
   color: var(--text);
-  font-size: 14px;
+}
+
+.empty-state-description {
+  font-size: 16px;
+}
+
+.empty-state-note {
+  font-size: 13px;
 }
 
 /* Wraps the description after the comma instead of inside a phrase */
@@ -289,8 +296,14 @@
 .empty-state-headline {
   margin: 0;
   color: var(--text-h);
-  font-size: 17px;
-  font-weight: 600;
+  font-size: 26px;
+  font-weight: 700;
+}
+
+@media (max-width: 720px), (max-height: 500px) {
+  .empty-state-headline {
+    font-size: 22px;
+  }
 }
 
 .error {
