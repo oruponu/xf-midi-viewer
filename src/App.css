@@ -188,6 +188,20 @@
   width: min(560px, 100%);
 }
 
+@media (min-width: 721px) and (min-height: 501px) {
+  .empty-state {
+    margin-top: 24px;
+  }
+
+  .empty-state .song-library-notice {
+    order: -2;
+  }
+
+  .start-demo {
+    order: -1;
+  }
+}
+
 .empty-state-headline,
 .empty-state-description,
 .empty-state-actions,
