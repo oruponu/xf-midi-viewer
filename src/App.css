@@ -215,8 +215,31 @@
   gap: 8px;
 }
 
-.file-select-button,
-.folder-select-button {
+.empty-state-file-button,
+.empty-state-folder-button {
+  height: 48px;
+  padding: 0 28px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+:root[data-theme='dark'] .empty-state-file-button {
+  color: var(--bg);
+}
+
+.empty-state-folder-button {
+  border-color: var(--border);
+  background: transparent;
+  color: var(--text-h);
+}
+
+.file-select-button {
   height: 40px;
   padding: 0 20px;
   border: 1px solid var(--text-h);
@@ -229,18 +252,15 @@
   cursor: pointer;
 }
 
-.folder-select-button {
-  background: transparent;
-  color: var(--text-h);
-}
-
-.file-select-button:hover,
-.folder-select-button:hover {
+.empty-state-file-button:hover,
+.empty-state-folder-button:hover,
+.file-select-button:hover {
   opacity: 0.88;
 }
 
-.file-select-button:focus-visible,
-.folder-select-button:focus-visible {
+.empty-state-file-button:focus-visible,
+.empty-state-folder-button:focus-visible,
+.file-select-button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }

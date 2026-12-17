@@ -330,7 +330,7 @@ function App() {
             <div className="empty-state-actions">
               <button
                 type="button"
-                className="file-select-button"
+                className="empty-state-file-button"
                 onClick={() => fileInputRef.current?.click()}
               >
                 ファイルを選択
@@ -338,7 +338,7 @@ function App() {
               <LibraryFolderButton
                 library={library}
                 mode="replace"
-                className="folder-select-button"
+                className="empty-state-folder-button"
               >
                 フォルダを選択
               </LibraryFolderButton>
