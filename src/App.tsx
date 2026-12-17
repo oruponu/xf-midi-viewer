@@ -224,7 +224,10 @@ function App() {
                 )}
               </div>
             ) : (
-              <h1 className="app-bar-title">{APP_NAME}</h1>
+              <>
+                <img className="app-bar-logo" src="/favicon.svg" alt="" width={26} height={26} />
+                <h1 className="app-bar-title">{APP_NAME}</h1>
+              </>
             )}
           </div>
           <div className="app-bar-actions">
