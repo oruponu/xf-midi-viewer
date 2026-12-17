@@ -186,6 +186,7 @@
 .empty-state .song-library-notice {
   box-sizing: border-box;
   width: min(560px, 100%);
+  text-align: start;
 }
 
 @media (min-width: 721px) and (min-height: 501px) {
