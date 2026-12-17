@@ -324,7 +324,8 @@ function App() {
               {isTouchPrimary ? 'MIDI ファイルを開く' : 'MIDI ファイルをここにドロップ'}
             </p>
             <p className="empty-state-description">
-              YAMAHA XF フォーマットの歌詞とコードを表示します
+              <span>YAMAHA XF フォーマットのコードと歌詞を、</span>
+              <span>再生に合わせて表示します。</span>
             </p>
             <div className="empty-state-actions">
               <button
@@ -342,9 +343,7 @@ function App() {
                 フォルダを選択
               </LibraryFolderButton>
             </div>
-            <p className="empty-state-note">
-              MIDI ファイルをまとめたフォルダを選択すると、曲の一覧から開けます
-            </p>
+            <p className="empty-state-note">フォルダを選択すると、曲の一覧から開けます。</p>
             <p className="empty-state-formats">対応形式: {MIDI_EXTENSIONS.join(' ')}</p>
           </section>
         )}

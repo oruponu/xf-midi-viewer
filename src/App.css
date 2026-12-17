@@ -195,6 +195,11 @@
   font-size: 14px;
 }
 
+/* Wraps the description after the comma instead of inside a phrase */
+.empty-state-description span {
+  display: inline-block;
+}
+
 .empty-state-actions {
   margin-top: 12px;
   display: flex;
