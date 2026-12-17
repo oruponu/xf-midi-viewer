@@ -173,11 +173,14 @@
 }
 
 .empty-state {
-  margin-top: 48px;
+  width: min(560px, 100%);
+  margin: 48px auto 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+  text-align: center;
+  text-wrap: balance;
 }
 
 .empty-state .song-library-notice {
@@ -185,34 +188,14 @@
   width: min(560px, 100%);
 }
 
-.drop-zone {
-  width: min(560px, 100%);
-  box-sizing: border-box;
-  padding: 40px 24px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  text-align: center;
-  text-wrap: balance;
-  border: 2px dashed color-mix(in srgb, var(--text) 35%, var(--border));
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--surface) 50%, var(--bg));
-}
-
-@media (pointer: coarse) {
-  .drop-zone {
-    border-style: solid;
-  }
-}
-
-.drop-zone-icon {
-  display: inline-flex;
-  margin-bottom: 4px;
+.empty-state-description,
+.empty-state-note {
+  margin: 0;
   color: var(--text);
+  font-size: 14px;
 }
 
-.drop-zone-actions {
+.empty-state-actions {
   margin-top: 12px;
   display: flex;
   flex-wrap: wrap;
@@ -291,7 +274,7 @@
   outline-offset: 2px;
 }
 
-.drop-zone-formats {
+.empty-state-formats {
   margin: 4px 0 0;
   color: var(--text);
   font-family: var(--mono);

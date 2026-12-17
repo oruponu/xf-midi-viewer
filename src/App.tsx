@@ -320,35 +320,32 @@ function App() {
         {!songState.current && library.status === 'empty' && (
           <section className="empty-state">
             <SongLibraryNotice library={library} />
-            <div className="drop-zone">
-              <span className="drop-zone-icon">
-                <FolderOpenIcon size={36} />
-              </span>
-              <p className="empty-state-headline">
-                {isTouchPrimary ? 'MIDI ファイルを開く' : 'MIDI ファイルをここにドロップ'}
-              </p>
-              <p className="muted">YAMAHA XF フォーマットの歌詞とコードを表示します</p>
-              <div className="drop-zone-actions">
-                <button
-                  type="button"
-                  className="file-select-button"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  ファイルを選択
-                </button>
-                <LibraryFolderButton
-                  library={library}
-                  mode="replace"
-                  className="folder-select-button"
-                >
-                  フォルダを選択
-                </LibraryFolderButton>
-              </div>
-              <p className="muted">
-                MIDI ファイルをまとめたフォルダを選択すると、曲の一覧から開けます
-              </p>
-              <p className="drop-zone-formats">対応形式: {MIDI_EXTENSIONS.join(' ')}</p>
+            <p className="empty-state-headline">
+              {isTouchPrimary ? 'MIDI ファイルを開く' : 'MIDI ファイルをここにドロップ'}
+            </p>
+            <p className="empty-state-description">
+              YAMAHA XF フォーマットの歌詞とコードを表示します
+            </p>
+            <div className="empty-state-actions">
+              <button
+                type="button"
+                className="file-select-button"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                ファイルを選択
+              </button>
+              <LibraryFolderButton
+                library={library}
+                mode="replace"
+                className="folder-select-button"
+              >
+                フォルダを選択
+              </LibraryFolderButton>
             </div>
+            <p className="empty-state-note">
+              MIDI ファイルをまとめたフォルダを選択すると、曲の一覧から開けます
+            </p>
+            <p className="empty-state-formats">対応形式: {MIDI_EXTENSIONS.join(' ')}</p>
           </section>
         )}
 
