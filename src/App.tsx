@@ -11,6 +11,7 @@ import { PartPanel } from './components/PartPanel.tsx';
 import { PlaybackPanel } from './components/PlaybackPanel.tsx';
 import { SettingsDialog } from './components/SettingsDialog.tsx';
 import { SongLibrary, SongLibraryHead, SongLibraryNotice } from './components/SongLibrary.tsx';
+import { StartDemo } from './components/StartDemo.tsx';
 import { useFailureNotice } from './hooks/useFailureNotice.ts';
 import { useLibrary } from './hooks/useLibrary.ts';
 import { useMediaQuery } from './hooks/useMediaQuery.ts';
@@ -224,7 +225,10 @@ function App() {
                 )}
               </div>
             ) : (
-              <h1 className="app-bar-title">{APP_NAME}</h1>
+              <>
+                <img className="app-bar-logo" src="/favicon.svg" alt="" width={26} height={26} />
+                <h1 className="app-bar-title">{APP_NAME}</h1>
+              </>
             )}
           </div>
           <div className="app-bar-actions">
@@ -317,35 +321,32 @@ function App() {
         {!songState.current && library.status === 'empty' && (
           <section className="empty-state">
             <SongLibraryNotice library={library} />
-            <div className="drop-zone">
-              <span className="drop-zone-icon">
-                <FolderOpenIcon size={36} />
-              </span>
-              <p className="empty-state-headline">
-                {isTouchPrimary ? 'MIDI ファイルを開く' : 'MIDI ファイルをここにドロップ'}
-              </p>
-              <p className="muted">YAMAHA XF フォーマットの歌詞とコードを表示します</p>
-              <div className="drop-zone-actions">
-                <button
-                  type="button"
-                  className="file-select-button"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  ファイルを選択
-                </button>
-                <LibraryFolderButton
-                  library={library}
-                  mode="replace"
-                  className="folder-select-button"
-                >
-                  フォルダを選択
-                </LibraryFolderButton>
-              </div>
-              <p className="muted">
-                MIDI ファイルをまとめたフォルダを選択すると、曲の一覧から開けます
-              </p>
-              <p className="drop-zone-formats">対応形式: {MIDI_EXTENSIONS.join(' ')}</p>
+            <p className="empty-state-headline">
+              {isTouchPrimary ? 'MIDI ファイルを開く' : 'MIDI ファイルをここにドロップ'}
+            </p>
+            <p className="empty-state-description">
+              <span>YAMAHA XF フォーマットのコードと歌詞を、</span>
+              <span>再生に合わせて表示します。</span>
+            </p>
+            <div className="empty-state-actions">
+              <button
+                type="button"
+                className="empty-state-file-button"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                ファイルを選択
+              </button>
+              <LibraryFolderButton
+                library={library}
+                mode="replace"
+                className="empty-state-folder-button"
+              >
+                フォルダを選択
+              </LibraryFolderButton>
             </div>
+            <p className="empty-state-note">フォルダを選択すると、曲の一覧から開けます。</p>
+            <p className="empty-state-formats">対応形式: {MIDI_EXTENSIONS.join(' ')}</p>
+            <StartDemo />
           </section>
         )}
 
