@@ -382,12 +382,8 @@ export class MidiScheduler {
     const nowMs = this.now();
     const pendingUntil = this.fences.get(output) ?? 0;
     const isMuted = (this.mutedUntil.get(output) ?? 0) > nowMs;
-    const mutesQueue = isMuted || pendingUntil > nowMs + LOOKAHEAD_MS;
-    if (restarting) {
-      // Also unmutes an output that was muted when playback switched away from it.
-      this.muteUntil(output, mutesQueue ? Math.max(nowMs, pendingUntil) : nowMs);
-    } else if (mutesQueue) {
-      this.muteUntil(output, Infinity);
+    if (isMuted || pendingUntil > nowMs + LOOKAHEAD_MS) {
+      this.muteUntil(output, restarting ? Math.max(nowMs, pendingUntil) : Infinity);
     }
     sendMidiPanic(output, nowMs, onFailure);
     this.extendFence(output, nowMs);

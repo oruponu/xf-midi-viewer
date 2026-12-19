@@ -1150,12 +1150,13 @@ describe('MidiScheduler bufferForRender', () => {
     expect(mutes).toEqual([Infinity]);
   });
 
-  test('seeking mutes the output until the restart time', () => {
+  test('seeking mutes the output until the restart time only while a long buffer remains', () => {
     const { clock, scheduler, mutes } = setupMuting(everyTenMs(200), 2);
     scheduler.play();
+    clock.advance(100);
     mutes.length = 0;
     scheduler.seek(1);
-    expect(mutes).toEqual([clock.now]);
+    expect(mutes).toEqual([]);
 
     clock.advance(200);
     scheduler.bufferForRender();
