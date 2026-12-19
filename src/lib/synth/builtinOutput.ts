@@ -133,6 +133,16 @@ export class BuiltinSynthOutput implements MidiOutputLike {
     if (time > this.lastQueuedTime) this.lastQueuedTime = time;
   }
 
+  // spessasynth cannot cancel scheduled messages.
+  muteUntil(timestampMs: number): void {
+    if (!this.active) return;
+    const current = this.clock.currentTime;
+    const until = toContextTime(timestampMs, this.anchor);
+    this.gain.cancelScheduledValues(current);
+    if (until > current) this.gain.setValueAtTime(0, current);
+    if (until !== Infinity) this.gain.setValueAtTime(1, Math.max(current, until));
+  }
+
   requestReset(): void {
     this.resetPending = true;
   }

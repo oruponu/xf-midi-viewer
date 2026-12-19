@@ -114,6 +114,58 @@ describe('BuiltinSynthOutput', () => {
     expect(gainCalls).toEqual(['cancel 10', 'set 0 10']);
   });
 
+  test('muteUntil() silences queued notes and restores the volume at the given time', () => {
+    const { output, clock, setNow, gainCalls } = setupOutput();
+    output.activate();
+    output.send([0x90, 60, 100], 1250);
+    clock.currentTime = 10.1;
+    setNow(1100);
+    gainCalls.length = 0;
+
+    output.muteUntil(1250);
+
+    expect(gainCalls).toEqual(['cancel 10.1', 'set 0 10.1', 'set 1 10.25']);
+  });
+
+  test('muteUntil(Infinity) stays silent until the next activate()', () => {
+    const { output, clock, setNow, gainCalls } = setupOutput();
+    output.activate();
+    output.send([0x90, 60, 100], 1250);
+    clock.currentTime = 10.1;
+    setNow(1100);
+    gainCalls.length = 0;
+
+    output.muteUntil(Infinity);
+    expect(gainCalls).toEqual(['cancel 10.1', 'set 0 10.1']);
+
+    clock.currentTime = 10.4;
+    setNow(1400);
+    output.activate();
+    expect(gainCalls.slice(2)).toEqual(['cancel 10.4', 'set 1 10.4']);
+  });
+
+  test('muteUntil() with the current time only restores the volume', () => {
+    const { output, gainCalls } = setupOutput();
+    output.activate();
+    output.muteUntil(Infinity);
+    gainCalls.length = 0;
+
+    output.muteUntil(1000);
+
+    expect(gainCalls).toEqual(['cancel 10', 'set 1 10']);
+  });
+
+  test('muteUntil() leaves a stalled output muted', () => {
+    const { output, gainCalls } = setupOutput();
+    output.activate();
+    output.halt();
+    gainCalls.length = 0;
+
+    output.muteUntil(1000);
+
+    expect(gainCalls).toEqual([]);
+  });
+
   test('detects a frozen audio clock even while the state still says running', () => {
     const { output, calls, stalls, stallTimes, setNow } = setupOutput();
     output.activate();
