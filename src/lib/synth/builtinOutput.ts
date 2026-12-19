@@ -7,6 +7,7 @@ export const CLOCK_START_TIMEOUT_MS = 3000;
 export const CLOCK_START_POLL_MS = 10;
 export const CLOCK_STEADY_WINDOW_MS = 100;
 export const CLOCK_CHECK_GAP_MS = 150;
+export const CLOCK_SLEEP_GAP_MS = 3000;
 export const CLOCK_CATCH_UP_MS = 100;
 
 const CLOCK_START_FAILURE_MESSAGE = '出力が時間内に始まりませんでした';
@@ -223,8 +224,10 @@ export class BuiltinSynthOutput implements MidiOutputLike {
   private isClockStalled(): boolean {
     if (this.clock.state !== 'running') return true;
     const now = this.now();
+    const gapMs = now - this.lastClockCheckMs;
     // Firefox does not update currentTime while the main thread is blocked.
-    if (now - this.lastClockCheckMs >= CLOCK_CHECK_GAP_MS) {
+    // The clock does not catch up after the computer sleeps.
+    if (gapMs >= CLOCK_CHECK_GAP_MS && gapMs < CLOCK_SLEEP_GAP_MS) {
       this.trustClockAtMs = now + CLOCK_CATCH_UP_MS;
     }
     this.lastClockCheckMs = now;

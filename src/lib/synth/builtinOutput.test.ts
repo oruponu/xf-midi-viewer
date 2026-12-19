@@ -115,6 +115,20 @@ describe('BuiltinSynthOutput', () => {
     expect(gainCalls).toEqual(['cancel 10', 'set 0 10']);
   });
 
+  test('reports a stall after a sleep and can play again', () => {
+    const { output, calls, clock, setNow, stalls } = setupOutput();
+    output.activate();
+    const before = calls.length;
+    setNow(3_601_000);
+    clock.currentTime = 10.05;
+
+    output.send([0x80, 60, 0], 3_601_000);
+
+    expect(stalls()).toBe(1);
+    expect(calls).toHaveLength(before);
+    expect(output.queuedUntil).toBeLessThanOrEqual(clock.currentTime);
+  });
+
   test('muteUntil() silences queued notes and restores the volume at the given time', () => {
     const { output, clock, setNow, gainCalls } = setupOutput();
     output.activate();
