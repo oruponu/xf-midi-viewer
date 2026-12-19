@@ -21,7 +21,7 @@ import type { RenderContext } from 'vexflow/bravura';
 import { drumSetKey, OPEN_HI_HAT, percussionKey } from '../lib/score/drums.ts';
 import { LEFT_PAD, offsetInBar, stemReach } from '../lib/score/geometry.ts';
 import type { BarGeometry } from '../lib/score/geometry.ts';
-import type { ScoreModel, ScoreStaff } from '../lib/score/notation.ts';
+import type { Clef, ScoreModel, ScoreStaff } from '../lib/score/notation.ts';
 import { beamGroups } from '../lib/score/rhythm.ts';
 import type { ScoreItem } from '../lib/score/rhythm.ts';
 
@@ -334,13 +334,31 @@ export function buildLayers(model: ScoreModel, bi: number, staff: ScoreStaff) {
   });
 }
 
+// The most the stem of an item can reach, as if it pointed down. Only notes shorter than a quarter
+// are beamed, and a whole note has no stem.
+function reachBound(clef: Clef, item: ScoreItem): number {
+  if (item.keys.length === 0) return 0;
+  const [duration] = writtenDuration(item);
+  if (duration === 'w') return 0;
+  return stemReach(clef, item.keys, duration !== 'h' && duration !== 'q');
+}
+
 // How far stems pointing down reach below the bottom line, anywhere on a pitched staff. The notes
 // and beams are built as the cells build them, so the stems point the way they are drawn.
 export function measureStemReach(model: ScoreModel, si: number): number {
   const staff = model.staves[si];
   if (!staff || staff.kind !== 'pitched') return 0;
+  const bounds = model.bars.map((_, bi) => {
+    let bound = 0;
+    for (const { items } of cellLayers(staff, bi)) {
+      for (const it of items) bound = Math.max(bound, reachBound(staff.clef, it));
+    }
+    return { bi, bound };
+  });
+  bounds.sort((a, b) => b.bound - a.bound);
   let reach = 0;
-  model.bars.forEach((_, bi) => {
+  for (const { bi, bound } of bounds) {
+    if (bound <= reach) break;
     for (const { items, notes, beams } of buildLayers(model, bi, staff)) {
       const beamed = new Set(beams.flatMap((b) => b.getNotes()));
       notes.forEach((n, ni) => {
@@ -348,7 +366,7 @@ export function measureStemReach(model: ScoreModel, si: number): number {
         reach = Math.max(reach, stemReach(staff.clef, items[ni]!.keys, beamed.has(n)));
       });
     }
-  });
+  }
   return reach;
 }
 
