@@ -67,6 +67,21 @@ export async function waitForClockStart(
   }
 }
 
+export async function waitForClockTime(
+  clock: AudioClockLike,
+  time: number,
+  options: WaitForClockStartOptions = {},
+): Promise<void> {
+  const now = options.now ?? (() => performance.now());
+  const sleep =
+    options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const deadline = now() + CLOCK_START_TIMEOUT_MS;
+  while (clock.currentTime < time) {
+    if (now() >= deadline) throw new Error(CLOCK_START_FAILURE_MESSAGE);
+    await sleep(CLOCK_START_POLL_MS);
+  }
+}
+
 // After a resume, WebKit can render one quantum and then freeze for about a second before
 // catching up in a burst, so a single advance does not mean the clock is running.
 export async function waitForSteadyClock(
@@ -120,6 +135,10 @@ export class BuiltinSynthOutput implements MidiOutputLike {
 
   get isActive(): boolean {
     return this.active;
+  }
+
+  get queuedUntil(): number {
+    return this.lastQueuedTime;
   }
 
   send(data: number[], timestamp?: number): void {

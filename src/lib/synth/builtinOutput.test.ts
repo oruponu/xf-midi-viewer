@@ -6,6 +6,7 @@ import {
   STALL_THRESHOLD_SECONDS,
   toContextTime,
   waitForClockStart,
+  waitForClockTime,
   waitForSteadyClock,
 } from './builtinOutput.ts';
 
@@ -164,6 +165,26 @@ describe('BuiltinSynthOutput', () => {
     output.muteUntil(1000);
 
     expect(gainCalls).toEqual([]);
+  });
+
+  test('activate() after waiting for queuedUntil leaves no extra latency', async () => {
+    const { output, clock, setNow } = setupOutput();
+    output.activate();
+    output.send([0x90, 60, 100], 1300);
+    expect(output.queuedUntil).toBeCloseTo(10.3, 9);
+    let nowMs = 1000;
+    const sleep = (ms: number) => {
+      nowMs += ms;
+      setNow(nowMs);
+      clock.currentTime += ms / 1000;
+      return Promise.resolve();
+    };
+
+    await waitForClockTime(clock, output.queuedUntil, { now: () => nowMs, sleep });
+    output.activate();
+
+    expect(nowMs).toBeLessThanOrEqual(1310);
+    expect(output.latencyMs()).toBe(0);
   });
 
   test('detects a frozen audio clock even while the state still says running', () => {
@@ -517,6 +538,34 @@ describe('waitForClockStart', () => {
     await expect(waitForClockStart(clock, { now, sleep })).rejects.toThrow();
     expect(now()).toBeGreaterThanOrEqual(CLOCK_START_TIMEOUT_MS);
     expect(now()).toBeLessThan(CLOCK_START_TIMEOUT_MS + 100);
+  });
+});
+
+describe('waitForClockTime', () => {
+  test('resolves without sleeping when the time has already passed', async () => {
+    const clock: ClockState = { currentTime: 5, state: 'running' };
+    let slept = 0;
+    const sleep = () => {
+      slept += 1;
+      return Promise.resolve();
+    };
+
+    await waitForClockTime(clock, 5, { now: () => 0, sleep });
+
+    expect(slept).toBe(0);
+  });
+
+  test('rejects when the clock does not reach the time before the timeout', async () => {
+    const clock: ClockState = { currentTime: 5, state: 'running' };
+    let nowMs = 0;
+    const sleep = (ms: number) => {
+      nowMs += ms;
+      return Promise.resolve();
+    };
+
+    await expect(waitForClockTime(clock, 5.3, { now: () => nowMs, sleep })).rejects.toThrow();
+    expect(nowMs).toBeGreaterThanOrEqual(CLOCK_START_TIMEOUT_MS);
+    expect(nowMs).toBeLessThan(CLOCK_START_TIMEOUT_MS + 100);
   });
 });
 
