@@ -7,6 +7,7 @@ import {
   offsetInBar,
   staffOverhang,
   stemReach,
+  stemsMayPointDown,
   stretchBars,
   tickToX,
   xToTick,
@@ -480,6 +481,37 @@ describe('barAtTick', () => {
 
   test('returns -1 without bars', () => {
     expect(barAtTick([], 0)).toBe(-1);
+  });
+});
+
+describe('stemsMayPointDown', () => {
+  test('is false for notes below the middle line with no high notes around them', () => {
+    expect(stemsMayPointDown('treble', 0, [[60], [69], [64]])).toEqual([false, false, false]);
+    expect(stemsMayPointDown('bass', 0, [[48], [43]])).toEqual([false, false]);
+  });
+
+  test('is true from the middle line up', () => {
+    expect(stemsMayPointDown('treble', 0, [[71]])).toEqual([true]);
+    expect(stemsMayPointDown('bass', 0, [[50]])).toEqual([true]);
+  });
+
+  test('spells black keys as the key signature does', () => {
+    expect(stemsMayPointDown('treble', 1, [[70]])).toEqual([false]);
+    expect(stemsMayPointDown('treble', -1, [[70]])).toEqual([true]);
+  });
+
+  test('is true for a low note that high notes next to it can outweigh', () => {
+    expect(stemsMayPointDown('treble', 0, [[84], [62], [84]])).toEqual([true, true, true]);
+    expect(stemsMayPointDown('treble', 0, [[72], [60], [60]])).toEqual([true, false, false]);
+  });
+
+  test('looks past rests, which a beam can span', () => {
+    expect(stemsMayPointDown('treble', 0, [[84], [], [62]])).toEqual([true, false, true]);
+  });
+
+  test('weighs a chord by its outer notes as well as by all of them', () => {
+    expect(stemsMayPointDown('treble', 0, [[60, 62, 83]])).toEqual([true]);
+    expect(stemsMayPointDown('treble', 0, [[60, 79, 81]])).toEqual([true]);
   });
 });
 

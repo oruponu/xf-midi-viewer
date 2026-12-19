@@ -19,7 +19,7 @@ import {
 } from 'vexflow/bravura';
 import type { RenderContext } from 'vexflow/bravura';
 import { drumSetKey, OPEN_HI_HAT, percussionKey } from '../lib/score/drums.ts';
-import { LEFT_PAD, offsetInBar, stemReach } from '../lib/score/geometry.ts';
+import { LEFT_PAD, offsetInBar, stemReach, stemsMayPointDown } from '../lib/score/geometry.ts';
 import type { BarGeometry } from '../lib/score/geometry.ts';
 import type { Clef, ScoreModel, ScoreStaff } from '../lib/score/notation.ts';
 import { beamGroups } from '../lib/score/rhythm.ts';
@@ -348,10 +348,17 @@ function reachBound(clef: Clef, item: ScoreItem): number {
 export function measureStemReach(model: ScoreModel, si: number): number {
   const staff = model.staves[si];
   if (!staff || staff.kind !== 'pitched') return 0;
-  const bounds = model.bars.map((_, bi) => {
+  const bounds = model.bars.map(({ keySharps }, bi) => {
     let bound = 0;
     for (const { items } of cellLayers(staff, bi)) {
-      for (const it of items) bound = Math.max(bound, reachBound(staff.clef, it));
+      const mayPointDown = stemsMayPointDown(
+        staff.clef,
+        keySharps,
+        items.map((it) => it.keys),
+      );
+      items.forEach((it, i) => {
+        if (mayPointDown[i]) bound = Math.max(bound, reachBound(staff.clef, it));
+      });
     }
     return { bi, bound };
   });
