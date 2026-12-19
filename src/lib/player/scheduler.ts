@@ -147,6 +147,7 @@ export class MidiScheduler {
   private readonly timers: Timers;
   private readonly listeners = new Set<() => void>();
   private readonly fences = new WeakMap<MidiOutputLike, number>();
+  private readonly mutedUntil = new WeakMap<MidiOutputLike, number>();
   private sequence: PlaybackSequence | null = null;
   private output: MidiOutputLike | null = null;
   private noteSince: number[] = new Array<number>(16).fill(0);
@@ -380,12 +381,13 @@ export class MidiScheduler {
   ): number {
     const nowMs = this.now();
     const pendingUntil = this.fences.get(output) ?? 0;
-    const hasLongBuffer = pendingUntil > nowMs + LOOKAHEAD_MS;
+    const isMuted = (this.mutedUntil.get(output) ?? 0) > nowMs;
+    const mutesQueue = isMuted || pendingUntil > nowMs + LOOKAHEAD_MS;
     if (restarting) {
       // Also unmutes an output that was muted when playback switched away from it.
-      output.muteUntil?.(hasLongBuffer ? pendingUntil : nowMs);
-    } else if (hasLongBuffer) {
-      output.muteUntil?.(Infinity);
+      this.muteUntil(output, mutesQueue ? Math.max(nowMs, pendingUntil) : nowMs);
+    } else if (mutesQueue) {
+      this.muteUntil(output, Infinity);
     }
     sendMidiPanic(output, nowMs, onFailure);
     this.extendFence(output, nowMs);
@@ -395,6 +397,11 @@ export class MidiScheduler {
       this.send(output, [0xb0 | channel, 123, 0], pendingUntil, onFailure);
     }
     return pendingUntil;
+  }
+
+  private muteUntil(output: MidiOutputLike, timestampMs: number): void {
+    output.muteUntil?.(timestampMs);
+    this.mutedUntil.set(output, timestampMs);
   }
 
   private stopInternal(resetPosition: boolean, at?: number): void {

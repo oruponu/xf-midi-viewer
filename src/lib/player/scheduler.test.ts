@@ -1167,6 +1167,21 @@ describe('MidiScheduler bufferForRender', () => {
     expect(mutes[0]!).toBeGreaterThan(bufferedUntil - 11);
   });
 
+  test('seeking again near the end of the buffer keeps the output muted', () => {
+    const { clock, scheduler, out, mutes } = setupMuting(everyTenMs(200), 2);
+    scheduler.play();
+    scheduler.bufferForRender();
+    scheduler.seek(1);
+    clock.advance(285);
+    const queuedUntil = Math.max(...out.sent.map((m) => m.timestamp));
+    expect(queuedUntil).toBeLessThan(clock.now + 50);
+    mutes.length = 0;
+
+    scheduler.seek(0.5);
+
+    expect(mutes).toEqual([queuedUntil]);
+  });
+
   test('switching outputs mutes the old one and restores it on the way back', () => {
     const { clock, scheduler, out, mutes } = setupMuting(everyTenMs(200), 2);
     const other = createOutput({ clear: false, now: () => clock.now });
