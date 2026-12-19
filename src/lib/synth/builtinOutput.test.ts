@@ -130,6 +130,86 @@ describe('BuiltinSynthOutput', () => {
     expect(stallTimes[0]).toBeCloseTo(1000, 6);
   });
 
+  for (const queued of [true, false]) {
+    test(`keeps playing when the clock reads stale after a long block (queued: ${queued})`, () => {
+      const { output, clock, setNow, stalls } = setupOutput();
+      output.activate();
+      if (queued) output.send([0x90, 60, 100], 1700);
+      setNow(1500);
+
+      output.checkClock();
+      output.send([0x80, 60, 0], 1750);
+      output.send([0x80, 64, 0], 1750);
+      expect(stalls()).toBe(0);
+
+      clock.currentTime = 10.6;
+      setNow(1600);
+      output.checkClock();
+      expect(stalls()).toBe(0);
+      expect(output.isActive).toBe(true);
+    });
+  }
+
+  test('reports a stall when the clock has not caught up 100ms after a long block', () => {
+    const { output, setNow, stalls, stallTimes } = setupOutput();
+    output.activate();
+    setNow(1500);
+    output.checkClock();
+    setNow(1590);
+    output.checkClock();
+    expect(stalls()).toBe(0);
+
+    setNow(1600);
+    output.checkClock();
+
+    expect(stalls()).toBe(1);
+    expect(stallTimes[0]).toBeCloseTo(1000, 6);
+  });
+
+  test('keeps playing through two long blocks in a row', () => {
+    const { output, clock, setNow, stalls } = setupOutput();
+    output.activate();
+    setNow(1500);
+    output.checkClock();
+    clock.currentTime = 10.51;
+    setNow(1510);
+    output.checkClock();
+
+    setNow(2010);
+    output.checkClock();
+    clock.currentTime = 11.02;
+    setNow(2020);
+    output.checkClock();
+
+    expect(stalls()).toBe(0);
+  });
+
+  test('reports a frozen clock without a grace period while checks keep coming', () => {
+    const { output, setNow, stalls } = setupOutput();
+    output.activate();
+    for (const ms of [1100, 1200, 1249]) {
+      setNow(ms);
+      output.checkClock();
+    }
+    expect(stalls()).toBe(0);
+
+    setNow(1250);
+    output.checkClock();
+
+    expect(stalls()).toBe(1);
+  });
+
+  test('reports a suspended context at once even right after a long block', () => {
+    const { output, clock, setNow, stalls } = setupOutput();
+    output.activate();
+    clock.state = 'suspended';
+    setNow(1500);
+
+    output.checkClock();
+
+    expect(stalls()).toBe(1);
+  });
+
   test('activate() after a stall mutes the leftover queue and starts new messages after it', () => {
     const { output, calls, gainCalls, clock, setNow } = setupOutput({ outputLatency: 0.02 });
     output.activate();
@@ -172,8 +252,10 @@ describe('BuiltinSynthOutput', () => {
     expect(stalls()).toBe(1);
     expect(output.isActive).toBe(true);
 
-    setNow(5300);
-    output.checkClock();
+    for (const ms of [5100, 5200, 5300]) {
+      setNow(ms);
+      output.checkClock();
+    }
     expect(stalls()).toBe(2);
   });
 
