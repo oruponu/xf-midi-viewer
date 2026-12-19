@@ -330,6 +330,34 @@ const STEM_LENGTH = 35;
 // A beam is thicker than a stem tip and slopes below it.
 const BEAM_ROOM = 8;
 
+// VexFlow points the stems of a beam group down when its notes average on or above the middle line,
+// so this tries every run of notes around each one. The result may be true for a stem that points
+// up, but never false for one that points down.
+export function stemsMayPointDown(
+  clef: Clef,
+  keySharps: number,
+  notes: readonly (readonly number[])[],
+): boolean[] {
+  if (clef === 'percussion') return notes.map(() => false);
+  const [top, bottom] = OUTER_LINES[clef];
+  const middle = (top + bottom) / 2;
+  const spelling = keySharps < 0 ? STEP_UP : STEP_DOWN;
+  const heights = notes.map((keys) => keys.map((k) => diatonic(k, spelling) - middle));
+  const sums = heights.map((hs) => hs.reduce((a, b) => a + b, 0));
+  // The highest sum of a run that ends at each note, and then of one that starts there.
+  const before: number[] = [];
+  sums.forEach((sum, i) => before.push(sum + Math.max(0, before[i - 1] ?? 0)));
+  let after = 0;
+  const highest = sums.map(() => 0);
+  for (let i = sums.length - 1; i >= 0; i--) {
+    highest[i] = before[i]! + Math.max(0, after);
+    after = sums[i]! + Math.max(0, after);
+  }
+  return heights.map(
+    (hs, i) => hs.length > 0 && (highest[i]! >= 0 || Math.min(...hs) + Math.max(...hs) >= 0),
+  );
+}
+
 // How far the stem of a note reaches below the bottom line when it points down.
 export function stemReach(clef: Clef, keys: readonly number[], beamed: boolean): number {
   if (clef === 'percussion' || keys.length === 0) return 0;
