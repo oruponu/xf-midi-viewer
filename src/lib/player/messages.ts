@@ -2,6 +2,7 @@ import { GM_SYSTEM_ON, XG_SYSTEM_ON } from '../midi/sysex.ts';
 
 export type MidiOutputLike = Pick<MIDIOutput, 'send'> & {
   clear?: () => void;
+  muteUntil?: (timestampMs: number) => void;
   latencyMs?: () => number;
 };
 

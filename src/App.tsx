@@ -388,7 +388,10 @@ function App() {
             onPause={pause}
             onStop={stop}
             activeTab={activeTab}
-            onTabChange={setActiveTab}
+            onTabChange={(tab) => {
+              if (tab !== activeTab) scheduler.bufferForRender();
+              setActiveTab(tab);
+            }}
             isPartPanelOpen={isPartPanelOpen}
             onTogglePartPanel={togglePartPanel}
             onClosePartPanel={closePartPanel}

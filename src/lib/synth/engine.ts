@@ -1,6 +1,11 @@
 import { WorkletSynthesizer } from 'spessasynth_lib';
 import processorUrl from 'spessasynth_lib/dist/spessasynth_processor.min.js?url';
-import { BuiltinSynthOutput, waitForClockStart, waitForSteadyClock } from './builtinOutput.ts';
+import {
+  BuiltinSynthOutput,
+  waitForClockStart,
+  waitForClockTime,
+  waitForSteadyClock,
+} from './builtinOutput.ts';
 import { HiddenLatencyMeter } from './hiddenLatency.ts';
 import { ProcessorFailure } from './processorFailure.ts';
 import { soundBankGain } from './soundBank.ts';
@@ -215,6 +220,9 @@ export async function createBuiltinSynthEngine({
     if (!hasSoundBank) throw new Error('音源が読み込まれていません');
     if (wasRunning) await waitForClockStart(context);
     else await waitForSteadyClock(context);
+    output.muteUntil(Infinity);
+    // activate() would keep the rest of the queue as latency.
+    await waitForClockTime(context, output.queuedUntil);
     output.activate();
   };
 

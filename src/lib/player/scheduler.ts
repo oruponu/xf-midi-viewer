@@ -21,6 +21,7 @@ export const KEY_SHIFT_MAX = 6;
 export const KEY_SHIFT_STEP = 1;
 
 const LOOKAHEAD_MS = LOOKAHEAD_SECONDS * 1000;
+const RENDER_LOOKAHEAD_MS = 300;
 
 export interface MidiScheduleWindowResult {
   nextIndex: number;
@@ -110,6 +111,7 @@ export type PlaybackScheduler = Pick<
   | 'toggleSolo'
   | 'clearChannelMasks'
   | 'sendReset'
+  | 'bufferForRender'
 >;
 
 export type ControlledScheduler = PlaybackScheduler &
@@ -145,6 +147,7 @@ export class MidiScheduler {
   private readonly timers: Timers;
   private readonly listeners = new Set<() => void>();
   private readonly fences = new WeakMap<MidiOutputLike, number>();
+  private readonly mutedUntil = new WeakMap<MidiOutputLike, number>();
   private sequence: PlaybackSequence | null = null;
   private output: MidiOutputLike | null = null;
   private noteSince: number[] = new Array<number>(16).fill(0);
@@ -217,7 +220,7 @@ export class MidiScheduler {
     const previous = this.output;
     const isPlaying = this.intervalHandle !== null;
     const position = this.getPosition();
-    if (previous) this.silence(previous);
+    if (previous) this.silence(previous, false);
     this.output = output;
     if (isPlaying && output !== null) this.restart(position);
   }
@@ -311,6 +314,10 @@ export class MidiScheduler {
     this.extendFence(output, nowMs);
   }
 
+  bufferForRender(): void {
+    if (this.intervalHandle !== null) this.tick(RENDER_LOOKAHEAD_MS);
+  }
+
   dispose(): void {
     this.stopInternal(false);
     this.timers.dispose();
@@ -345,7 +352,7 @@ export class MidiScheduler {
   private restart(position: number): void {
     const { sequence, output } = this;
     if (!sequence || !output) return;
-    const resumeAtMs = this.silence(output, this.reportSendFailure);
+    const resumeAtMs = this.silence(output, true, this.reportSendFailure);
     const startOffset = Math.min(position, Math.max(0, sequence.durationSeconds - 0.01));
     this.timeline = [{ atMs: resumeAtMs, position: startOffset, rate: this.state.playbackRate }];
     this.displayFloor = startOffset;
@@ -367,9 +374,17 @@ export class MidiScheduler {
     this.scheduleWindow(startOffset, nowMs);
   }
 
-  private silence(output: MidiOutputLike, onFailure?: (failure: MidiSendFailure) => void): number {
+  private silence(
+    output: MidiOutputLike,
+    restarting: boolean,
+    onFailure?: (failure: MidiSendFailure) => void,
+  ): number {
     const nowMs = this.now();
     const pendingUntil = this.fences.get(output) ?? 0;
+    const isMuted = (this.mutedUntil.get(output) ?? 0) > nowMs;
+    if (isMuted || pendingUntil > nowMs + LOOKAHEAD_MS) {
+      this.muteUntil(output, restarting ? Math.max(nowMs, pendingUntil) : Infinity);
+    }
     sendMidiPanic(output, nowMs, onFailure);
     this.extendFence(output, nowMs);
     if (pendingUntil <= nowMs) return nowMs;
@@ -380,10 +395,15 @@ export class MidiScheduler {
     return pendingUntil;
   }
 
+  private muteUntil(output: MidiOutputLike, timestampMs: number): void {
+    output.muteUntil?.(timestampMs);
+    this.mutedUntil.set(output, timestampMs);
+  }
+
   private stopInternal(resetPosition: boolean, at?: number): void {
     const position = resetPosition ? 0 : (at ?? this.getPosition());
     this.clearTimer();
-    if (this.output) this.silence(this.output, this.reportSendFailure);
+    if (this.output) this.silence(this.output, false, this.reportSendFailure);
     this.settle(position);
   }
 
@@ -400,13 +420,13 @@ export class MidiScheduler {
     this.notify();
   }
 
-  private tick(): void {
+  private tick(lookaheadMs = LOOKAHEAD_MS): void {
     const nowMs = this.now();
     this.timeline = pruneTimeline(this.timeline, nowMs);
-    this.scheduleWindow(this.playingPosition(nowMs), nowMs);
+    this.scheduleWindow(this.playingPosition(nowMs), nowMs, lookaheadMs);
   }
 
-  private scheduleWindow(position: number, nowMs: number): void {
+  private scheduleWindow(position: number, nowMs: number, lookaheadMs = LOOKAHEAD_MS): void {
     const { sequence, output } = this;
     if (!sequence) return;
     if (!output) {
@@ -417,7 +437,7 @@ export class MidiScheduler {
       this.midiMessages(sequence),
       this.nextMessageIndex,
       position,
-      this.playingPosition(nowMs + LOOKAHEAD_MS),
+      this.playingPosition(nowMs + lookaheadMs),
       (message) => this.scheduleMessage(output, message),
     );
     this.nextMessageIndex = result.nextIndex;

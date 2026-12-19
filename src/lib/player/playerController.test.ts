@@ -76,6 +76,7 @@ class FakeScheduler implements ControlledScheduler {
   toggleSolo(): void {}
   clearChannelMasks(): void {}
   sendReset(): void {}
+  bufferForRender(): void {}
 
   play(): void {
     this.calls.push('play');

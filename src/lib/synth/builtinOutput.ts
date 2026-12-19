@@ -7,6 +7,7 @@ export const CLOCK_START_TIMEOUT_MS = 3000;
 export const CLOCK_START_POLL_MS = 10;
 export const CLOCK_STEADY_WINDOW_MS = 100;
 export const CLOCK_CHECK_GAP_MS = 150;
+export const CLOCK_SLEEP_GAP_MS = 3000;
 export const CLOCK_CATCH_UP_MS = 100;
 
 const CLOCK_START_FAILURE_MESSAGE = '出力が時間内に始まりませんでした';
@@ -67,6 +68,21 @@ export async function waitForClockStart(
   }
 }
 
+export async function waitForClockTime(
+  clock: AudioClockLike,
+  time: number,
+  options: WaitForClockStartOptions = {},
+): Promise<void> {
+  const now = options.now ?? (() => performance.now());
+  const sleep =
+    options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const deadline = now() + CLOCK_START_TIMEOUT_MS;
+  while (clock.currentTime < time) {
+    if (now() >= deadline) throw new Error(CLOCK_START_FAILURE_MESSAGE);
+    await sleep(CLOCK_START_POLL_MS);
+  }
+}
+
 // After a resume, WebKit can render one quantum and then freeze for about a second before
 // catching up in a burst, so a single advance does not mean the clock is running.
 export async function waitForSteadyClock(
@@ -122,6 +138,10 @@ export class BuiltinSynthOutput implements MidiOutputLike {
     return this.active;
   }
 
+  get queuedUntil(): number {
+    return this.lastQueuedTime;
+  }
+
   send(data: number[], timestamp?: number): void {
     if (!this.active) return;
     const time = toContextTime(timestamp ?? this.now(), this.anchor);
@@ -131,6 +151,16 @@ export class BuiltinSynthOutput implements MidiOutputLike {
     }
     this.synth.sendMessage(data, 0, { time });
     if (time > this.lastQueuedTime) this.lastQueuedTime = time;
+  }
+
+  // spessasynth cannot cancel scheduled messages.
+  muteUntil(timestampMs: number): void {
+    if (!this.active) return;
+    const current = this.clock.currentTime;
+    const until = toContextTime(timestampMs, this.anchor);
+    this.gain.cancelScheduledValues(current);
+    if (until > current) this.gain.setValueAtTime(0, current);
+    if (until !== Infinity) this.gain.setValueAtTime(1, Math.max(current, until));
   }
 
   requestReset(): void {
@@ -194,8 +224,10 @@ export class BuiltinSynthOutput implements MidiOutputLike {
   private isClockStalled(): boolean {
     if (this.clock.state !== 'running') return true;
     const now = this.now();
+    const gapMs = now - this.lastClockCheckMs;
     // Firefox does not update currentTime while the main thread is blocked.
-    if (now - this.lastClockCheckMs >= CLOCK_CHECK_GAP_MS) {
+    // The clock does not catch up after the computer sleeps.
+    if (gapMs >= CLOCK_CHECK_GAP_MS && gapMs < CLOCK_SLEEP_GAP_MS) {
       this.trustClockAtMs = now + CLOCK_CATCH_UP_MS;
     }
     this.lastClockCheckMs = now;

@@ -6,6 +6,7 @@ import {
   STALL_THRESHOLD_SECONDS,
   toContextTime,
   waitForClockStart,
+  waitForClockTime,
   waitForSteadyClock,
 } from './builtinOutput.ts';
 
@@ -112,6 +113,92 @@ describe('BuiltinSynthOutput', () => {
     output.send([0x80, 60, 0], 1010);
 
     expect(gainCalls).toEqual(['cancel 10', 'set 0 10']);
+  });
+
+  test('reports a stall after a sleep and can play again', () => {
+    const { output, calls, clock, setNow, stalls } = setupOutput();
+    output.activate();
+    const before = calls.length;
+    setNow(3_601_000);
+    clock.currentTime = 10.05;
+
+    output.send([0x80, 60, 0], 3_601_000);
+
+    expect(stalls()).toBe(1);
+    expect(calls).toHaveLength(before);
+    expect(output.queuedUntil).toBeLessThanOrEqual(clock.currentTime);
+  });
+
+  test('muteUntil() silences queued notes and restores the volume at the given time', () => {
+    const { output, clock, setNow, gainCalls } = setupOutput();
+    output.activate();
+    output.send([0x90, 60, 100], 1250);
+    clock.currentTime = 10.1;
+    setNow(1100);
+    gainCalls.length = 0;
+
+    output.muteUntil(1250);
+
+    expect(gainCalls).toEqual(['cancel 10.1', 'set 0 10.1', 'set 1 10.25']);
+  });
+
+  test('muteUntil(Infinity) stays silent until the next activate()', () => {
+    const { output, clock, setNow, gainCalls } = setupOutput();
+    output.activate();
+    output.send([0x90, 60, 100], 1250);
+    clock.currentTime = 10.1;
+    setNow(1100);
+    gainCalls.length = 0;
+
+    output.muteUntil(Infinity);
+    expect(gainCalls).toEqual(['cancel 10.1', 'set 0 10.1']);
+
+    clock.currentTime = 10.4;
+    setNow(1400);
+    output.activate();
+    expect(gainCalls.slice(2)).toEqual(['cancel 10.4', 'set 1 10.4']);
+  });
+
+  test('muteUntil() with the current time only restores the volume', () => {
+    const { output, gainCalls } = setupOutput();
+    output.activate();
+    output.muteUntil(Infinity);
+    gainCalls.length = 0;
+
+    output.muteUntil(1000);
+
+    expect(gainCalls).toEqual(['cancel 10', 'set 1 10']);
+  });
+
+  test('muteUntil() leaves a stalled output muted', () => {
+    const { output, gainCalls } = setupOutput();
+    output.activate();
+    output.halt();
+    gainCalls.length = 0;
+
+    output.muteUntil(1000);
+
+    expect(gainCalls).toEqual([]);
+  });
+
+  test('activate() after waiting for queuedUntil leaves no extra latency', async () => {
+    const { output, clock, setNow } = setupOutput();
+    output.activate();
+    output.send([0x90, 60, 100], 1300);
+    expect(output.queuedUntil).toBeCloseTo(10.3, 9);
+    let nowMs = 1000;
+    const sleep = (ms: number) => {
+      nowMs += ms;
+      setNow(nowMs);
+      clock.currentTime += ms / 1000;
+      return Promise.resolve();
+    };
+
+    await waitForClockTime(clock, output.queuedUntil, { now: () => nowMs, sleep });
+    output.activate();
+
+    expect(nowMs).toBeLessThanOrEqual(1310);
+    expect(output.latencyMs()).toBe(0);
   });
 
   test('detects a frozen audio clock even while the state still says running', () => {
@@ -465,6 +552,34 @@ describe('waitForClockStart', () => {
     await expect(waitForClockStart(clock, { now, sleep })).rejects.toThrow();
     expect(now()).toBeGreaterThanOrEqual(CLOCK_START_TIMEOUT_MS);
     expect(now()).toBeLessThan(CLOCK_START_TIMEOUT_MS + 100);
+  });
+});
+
+describe('waitForClockTime', () => {
+  test('resolves without sleeping when the time has already passed', async () => {
+    const clock: ClockState = { currentTime: 5, state: 'running' };
+    let slept = 0;
+    const sleep = () => {
+      slept += 1;
+      return Promise.resolve();
+    };
+
+    await waitForClockTime(clock, 5, { now: () => 0, sleep });
+
+    expect(slept).toBe(0);
+  });
+
+  test('rejects when the clock does not reach the time before the timeout', async () => {
+    const clock: ClockState = { currentTime: 5, state: 'running' };
+    let nowMs = 0;
+    const sleep = (ms: number) => {
+      nowMs += ms;
+      return Promise.resolve();
+    };
+
+    await expect(waitForClockTime(clock, 5.3, { now: () => nowMs, sleep })).rejects.toThrow();
+    expect(nowMs).toBeGreaterThanOrEqual(CLOCK_START_TIMEOUT_MS);
+    expect(nowMs).toBeLessThan(CLOCK_START_TIMEOUT_MS + 100);
   });
 });
 

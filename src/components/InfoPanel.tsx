@@ -54,6 +54,7 @@ function loadScoreView(): Promise<void> {
 // playback position updates keep interrupting the score's slower first render. A state update
 // renders in one go.
 function ScorePanel(props: ComponentProps<ScoreViewComponent>) {
+  const { scheduler } = props;
   const [loaded, setLoaded] = useState(ScoreView !== null);
   const [failure, setFailure] = useState<{ error: unknown } | null>(null);
   useEffect(() => {
@@ -61,7 +62,10 @@ function ScorePanel(props: ComponentProps<ScoreViewComponent>) {
     let active = true;
     loadScoreView().then(
       () => {
-        if (active) setLoaded(true);
+        if (!active) return;
+        // Loading may have outlasted the messages buffered on the tab click.
+        scheduler.bufferForRender();
+        setLoaded(true);
       },
       (error: unknown) => {
         if (active) setFailure({ error });
@@ -70,7 +74,7 @@ function ScorePanel(props: ComponentProps<ScoreViewComponent>) {
     return () => {
       active = false;
     };
-  }, [loaded]);
+  }, [loaded, scheduler]);
   if (failure) throw failure.error;
   return loaded && ScoreView && <ScoreView {...props} />;
 }
