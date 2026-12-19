@@ -6,6 +6,8 @@ export const STALL_THRESHOLD_SECONDS = 0.25;
 export const CLOCK_START_TIMEOUT_MS = 3000;
 export const CLOCK_START_POLL_MS = 10;
 export const CLOCK_STEADY_WINDOW_MS = 100;
+export const CLOCK_CHECK_GAP_MS = 150;
+export const CLOCK_CATCH_UP_MS = 100;
 
 const CLOCK_START_FAILURE_MESSAGE = '出力が時間内に始まりませんでした';
 const STEADY_RATE_MIN = 0.5;
@@ -101,6 +103,8 @@ export class BuiltinSynthOutput implements MidiOutputLike {
   private anchor = 0;
   private anchorLead = 0;
   private lastQueuedTime = 0;
+  private lastClockCheckMs = 0;
+  private trustClockAtMs = 0;
   private active = false;
   private resetPending = true;
 
@@ -182,13 +186,22 @@ export class BuiltinSynthOutput implements MidiOutputLike {
     this.lastQueuedTime = drainUntil;
     this.anchor = drainUntil - this.now() / 1000;
     this.anchorLead = drainUntil - current;
+    this.lastClockCheckMs = this.now();
+    this.trustClockAtMs = 0;
     this.active = true;
   }
 
   private isClockStalled(): boolean {
     if (this.clock.state !== 'running') return true;
-    const expected = toContextTime(this.now(), this.anchor) - this.anchorLead;
-    return expected - this.clock.currentTime >= STALL_THRESHOLD_SECONDS;
+    const now = this.now();
+    // Firefox does not update currentTime while the main thread is blocked.
+    if (now - this.lastClockCheckMs >= CLOCK_CHECK_GAP_MS) {
+      this.trustClockAtMs = now + CLOCK_CATCH_UP_MS;
+    }
+    this.lastClockCheckMs = now;
+    const expected = toContextTime(now, this.anchor) - this.anchorLead;
+    if (expected - this.clock.currentTime < STALL_THRESHOLD_SECONDS) return false;
+    return now >= this.trustClockAtMs;
   }
 
   private stall(): void {
