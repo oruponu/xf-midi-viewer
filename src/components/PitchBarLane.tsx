@@ -14,17 +14,25 @@ export const PitchBarLane = memo(function PitchBarLane({
   sequence: PlaybackSequence;
   scheduler: PlaybackScheduler;
 }) {
-  const laneRef = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const sungTrackRef = useRef<HTMLDivElement | null>(null);
   const notes = useMemo(() => renderNotes(lane), [lane]);
   const trackWidth = `${(lane.endTick / lane.viewTicks) * 100}%`;
 
   useLayoutEffect(() => {
-    const el = laneRef.current;
-    if (!el) return;
+    const track = trackRef.current;
+    const sungTrack = sungTrackRef.current;
+    if (!track || !sungTrack) return;
     let raf = 0;
+    let lastTick: number | null = null;
     const draw = () => {
       const tick = secondsToTick(scheduler.getPosition(), sequence);
-      el.style.setProperty('--pitch-lane-progress', String(tick / lane.endTick));
+      if (tick === lastTick) return;
+      lastTick = tick;
+      // Not a CSS variable on the parent: every note would inherit it and be restyled each frame.
+      const transform = `translateX(${(tick / lane.endTick) * -100}%)`;
+      track.style.transform = transform;
+      sungTrack.style.transform = transform;
     };
     const loop = () => {
       draw();
@@ -36,8 +44,8 @@ export const PitchBarLane = memo(function PitchBarLane({
   }, [lane, sequence, scheduler]);
 
   return (
-    <div className="pitch-lane" ref={laneRef} aria-hidden="true">
-      <div className="pitch-lane-track" style={{ width: trackWidth }}>
+    <div className="pitch-lane" aria-hidden="true">
+      <div className="pitch-lane-track" ref={trackRef} style={{ width: trackWidth }}>
         <svg className="pitch-lane-layer">
           {lane.barTicks.map((tick) => {
             const x = percent(tick / lane.endTick);
@@ -60,7 +68,7 @@ export const PitchBarLane = memo(function PitchBarLane({
         </svg>
       </div>
       <div className="pitch-lane-sung">
-        <div className="pitch-lane-track" style={{ width: trackWidth }}>
+        <div className="pitch-lane-track" ref={sungTrackRef} style={{ width: trackWidth }}>
           <svg className="pitch-lane-layer">{notes}</svg>
         </div>
       </div>

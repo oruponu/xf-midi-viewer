@@ -2349,7 +2349,6 @@
   top: 0;
   bottom: 0;
   left: var(--pitch-lane-cursor);
-  transform: translateX(calc(var(--pitch-lane-progress, 0) * -100%));
   will-change: transform;
 }
 
