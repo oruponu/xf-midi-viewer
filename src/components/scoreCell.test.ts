@@ -164,3 +164,42 @@ describe('buildLayers beams', () => {
     expect(measureStemReach(model(bar(6, 8), s), 0)).toBe(stemReach('treble', [72], true));
   });
 });
+
+describe('measureStemReach', () => {
+  function song(bars: ScoreItem[][]): { m: ScoreModel; s: ScoreStaff } {
+    const s: ScoreStaff = { ...staff('pitched', []), bars };
+    const m: ScoreModel = {
+      bars: bars.map((_, i) => ({ ...bar(4, 4), startTick: i * 1920 })),
+      staves: [s],
+      gridTicks: 20,
+    };
+    return { m, s };
+  }
+
+  const eighths = (key: number) => Array.from({ length: 8 }, (_, i) => n(i * 12, 12, key));
+
+  test('finds the reach of a stem down in a later bar', () => {
+    const { m } = song([[n(0, 96, 79)], [n(0, 96, 79)], eighths(72)]);
+    expect(measureStemReach(m, 0)).toBe(stemReach('treble', [72], true));
+  });
+
+  test('looks past a low bar whose stems point up', () => {
+    const { m } = song([[n(0, 24, 60), r(24, 24), r(48, 48)], eighths(72)]);
+    expect(measureStemReach(m, 0)).toBe(stemReach('treble', [72], true));
+  });
+
+  test('keeps the longest reach when several bars point down', () => {
+    const { m } = song([eighths(76), [n(0, 96, 72)], eighths(72), eighths(74)]);
+    expect(measureStemReach(m, 0)).toBe(stemReach('treble', [72], true));
+  });
+
+  test('counts a low quarter note turned down by the eighths around it', () => {
+    const { m } = song([eighths(72), [n(0, 12, 84), n(12, 24, 62), n(36, 12, 84), r(48, 48)]]);
+    expect(measureStemReach(m, 0)).toBe(stemReach('treble', [62], false));
+  });
+
+  test('is zero when every stem points up', () => {
+    const { m } = song([eighths(60), eighths(64), [n(0, 96, 62)]]);
+    expect(measureStemReach(m, 0)).toBe(0);
+  });
+});
