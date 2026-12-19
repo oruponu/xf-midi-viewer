@@ -42,7 +42,8 @@ import {
   SAMPLE_WINDOW_MS,
 } from '../lib/momentum.ts';
 import type { MotionSample } from '../lib/momentum.ts';
-import { cellsInView } from '../lib/score/cells.ts';
+import { cellsInView, inDrawOrder } from '../lib/score/cells.ts';
+import type { Cell } from '../lib/score/cells.ts';
 import {
   drawCell,
   drawSignature,
@@ -783,8 +784,8 @@ export function ScoreView({
       const tick = secondsToTick(position, sequence);
       const playheadX = tickToX(geometry, model.bars, tick);
       const viewWidth = viewport.clientWidth / SCALE;
-      // Cells are made from `from` to `to`, nearest to `near` first, and dropped outside
-      // `keepFrom` to `keepTo`.
+      // Cells are made from `from` to `to`, those in view and nearest to `near` first, and dropped
+      // outside `keepFrom` to `keepTo`.
       let from: number;
       let to: number;
       let keepFrom: number;
@@ -884,17 +885,23 @@ export function ScoreView({
           }
         }
       }
-      const wanted: [number, number][] = [];
+      const missing: Cell[] = [];
       model.bars.forEach((_, bi) => {
         const bx = geometry.x[bi]!;
         if (bx + geometry.width[bi]! < from || bx > to) return;
         for (let si = firstRow; si <= lastRow; si += 1) {
-          if (!rendered.has(bi * STAFF_KEY + si)) wanted.push([bi, si]);
+          if (!rendered.has(bi * STAFF_KEY + si)) missing.push([bi, si]);
         }
       });
-      wanted.sort(
-        (a, b) =>
-          Math.abs(geometry.x[a[0]]! - near) - Math.abs(geometry.x[b[0]]! - near) || a[1] - b[1],
+      const wanted = inDrawOrder(
+        missing,
+        geometry,
+        near,
+        // The bar before the page shows the ends of its ties.
+        paged ? from : viewFrom,
+        viewTo,
+        viewFirstRow,
+        viewLastRow,
       );
       for (const [bi, si] of wanted) {
         if (performance.now() - frameStart > FRAME_BUDGET_MS) break;
