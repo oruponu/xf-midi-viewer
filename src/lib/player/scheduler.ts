@@ -21,6 +21,7 @@ export const KEY_SHIFT_MAX = 6;
 export const KEY_SHIFT_STEP = 1;
 
 const LOOKAHEAD_MS = LOOKAHEAD_SECONDS * 1000;
+const RENDER_LOOKAHEAD_MS = 300;
 
 export interface MidiScheduleWindowResult {
   nextIndex: number;
@@ -110,6 +111,7 @@ export type PlaybackScheduler = Pick<
   | 'toggleSolo'
   | 'clearChannelMasks'
   | 'sendReset'
+  | 'bufferForRender'
 >;
 
 export type ControlledScheduler = PlaybackScheduler &
@@ -311,6 +313,10 @@ export class MidiScheduler {
     this.extendFence(output, nowMs);
   }
 
+  bufferForRender(): void {
+    if (this.intervalHandle !== null) this.tick(RENDER_LOOKAHEAD_MS);
+  }
+
   dispose(): void {
     this.stopInternal(false);
     this.timers.dispose();
@@ -400,13 +406,13 @@ export class MidiScheduler {
     this.notify();
   }
 
-  private tick(): void {
+  private tick(lookaheadMs = LOOKAHEAD_MS): void {
     const nowMs = this.now();
     this.timeline = pruneTimeline(this.timeline, nowMs);
-    this.scheduleWindow(this.playingPosition(nowMs), nowMs);
+    this.scheduleWindow(this.playingPosition(nowMs), nowMs, lookaheadMs);
   }
 
-  private scheduleWindow(position: number, nowMs: number): void {
+  private scheduleWindow(position: number, nowMs: number, lookaheadMs = LOOKAHEAD_MS): void {
     const { sequence, output } = this;
     if (!sequence) return;
     if (!output) {
@@ -417,7 +423,7 @@ export class MidiScheduler {
       this.midiMessages(sequence),
       this.nextMessageIndex,
       position,
-      this.playingPosition(nowMs + LOOKAHEAD_MS),
+      this.playingPosition(nowMs + lookaheadMs),
       (message) => this.scheduleMessage(output, message),
     );
     this.nextMessageIndex = result.nextIndex;

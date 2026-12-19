@@ -117,6 +117,12 @@ class FakeClock {
     return this.intervals.size;
   }
 
+  block(ms: number): void {
+    this.now += ms;
+    for (const t of this.intervals.values()) t.due = this.now;
+    this.advance(0);
+  }
+
   advance(ms: number): void {
     const target = this.now + ms;
     for (;;) {
@@ -969,6 +975,152 @@ describe('MidiScheduler lookahead', () => {
       [0x90, 60, 100],
     ]);
     expect(playbackOnly(out.sent)[1]!.timestamp).toBeCloseTo(1045, 6);
+  });
+});
+
+describe('MidiScheduler bufferForRender', () => {
+  const everyTenMs = (count: number) =>
+    Array.from({ length: count }, (_, i) => msg(i * 0.01, [0x90, i % 128, 100]));
+
+  for (const rate of [0.5, 1, 2]) {
+    test(`sends exactly 300ms ahead in real time at rate ${rate}`, () => {
+      const { scheduler, out } = setup(everyTenMs(200), 2);
+      scheduler.setPlaybackRate(rate);
+      scheduler.play();
+
+      scheduler.bufferForRender();
+
+      const last = playbackOnly(out.sent).at(-1)!;
+      expect(last.timestamp).toBeLessThanOrEqual(1300 + 1e-6);
+      expect(last.timestamp).toBeGreaterThan(1300 - 10 / rate);
+    });
+  }
+
+  test('repeated calls and later ticks send each message once and do not extend the buffer', () => {
+    const { clock, scheduler, out } = setup(everyTenMs(100), 1);
+    scheduler.play();
+    for (let i = 0; i < 5; i += 1) {
+      clock.advance(10);
+      scheduler.bufferForRender();
+      expect(out.sent.at(-1)!.timestamp).toBeLessThanOrEqual(clock.now + 300 + 1e-6);
+    }
+
+    clock.advance(1000);
+
+    expect(noteOnsOf(out.sent).map((data) => data[1])).toEqual(
+      Array.from({ length: 100 }, (_, i) => i),
+    );
+  });
+
+  test('sends nothing before play() and after pause()', () => {
+    const { clock, scheduler, out } = setup(everyTenMs(100), 1);
+    scheduler.bufferForRender();
+    expect(out.sent).toEqual([]);
+    scheduler.play();
+    clock.advance(20);
+    scheduler.pause();
+    const before = out.sent.length;
+
+    scheduler.bufferForRender();
+
+    expect(out.sent).toHaveLength(before);
+    expect(scheduler.getState().isPlaying).toBe(false);
+  });
+
+  test('no note is sent late or dropped when the main thread blocks for 300ms', () => {
+    const { clock, scheduler, out } = setup(everyTenMs(100), 1);
+    scheduler.play();
+    clock.advance(100);
+
+    scheduler.bufferForRender();
+    clock.block(300);
+    clock.advance(1000);
+
+    expect(noteOnsOf(out.sent)).toHaveLength(100);
+    out.sent.forEach((m, i) => {
+      expect(out.sendTimes[i]!).toBeLessThanOrEqual(m.timestamp + 1e-6);
+    });
+  });
+
+  test('a delayed timer keeps the 50ms lookahead', () => {
+    const { clock, scheduler, out } = setup(everyTenMs(100), 1);
+    scheduler.play();
+
+    clock.block(200);
+
+    expect(out.sent.at(-1)!.timestamp).toBeLessThanOrEqual(clock.now + 50 + 1e-6);
+  });
+
+  for (const action of ['pause', 'seek'] as const) {
+    test(`${action}() after buffering delivers the last panic after every buffered message`, () => {
+      const { clock, scheduler, out } = setup(everyTenMs(200), 2, 0, { clear: false });
+      scheduler.play();
+      scheduler.bufferForRender();
+      clock.advance(20);
+      const before = out.sent.length;
+
+      if (action === 'pause') scheduler.pause();
+      else scheduler.seek(1);
+
+      expectFenced(out.sent, before);
+    });
+  }
+
+  test('buffering during the wait after a seek does not move the restart', () => {
+    const { clock, scheduler, out } = setup(everyTenMs(200), 2, 0, { clear: false });
+    scheduler.play();
+    scheduler.bufferForRender();
+    clock.advance(20);
+    scheduler.seek(1);
+
+    scheduler.bufferForRender();
+
+    expect(out.sent.at(-1)!.timestamp).toBeLessThanOrEqual(clock.now + 300 + 1e-6);
+    expect(scheduler.getPosition()).toBe(1);
+    clock.advance(380);
+    expect(scheduler.getPosition()).toBeCloseTo(1.1, 6);
+  });
+
+  test('muting after buffering stops the channel at the end of the buffer', () => {
+    const { clock, scheduler, out } = setup(everyTenMs(100), 1);
+    scheduler.play();
+    scheduler.bufferForRender();
+    const before = out.sent.length;
+
+    scheduler.toggleMute(0);
+    clock.advance(1000);
+
+    expect(out.sent.slice(before)).toEqual([
+      { data: [0xb0, 120, 0], timestamp: 1300 },
+      { data: [0xb0, 123, 0], timestamp: 1300 },
+    ]);
+  });
+
+  test('buffering past the end of the song still plays up to the end', () => {
+    const { clock, scheduler, out } = setup(everyTenMs(20), 0.2);
+    scheduler.play();
+
+    scheduler.bufferForRender();
+
+    expect(noteOnsOf(out.sent)).toHaveLength(20);
+    expect(scheduler.getState().isPlaying).toBe(true);
+    clock.advance(190);
+    expect(scheduler.getState().isPlaying).toBe(true);
+    clock.advance(20);
+    expect(scheduler.getState().isPlaying).toBe(false);
+    expect(scheduler.getPosition()).toBe(0.2);
+  });
+
+  test('a send failure while buffering records the error and stops', () => {
+    const { scheduler, out } = setup(everyTenMs(100), 1);
+    scheduler.play();
+    const boom = new Error('boom');
+    out.failWith(boom);
+
+    expect(() => scheduler.bufferForRender()).not.toThrow();
+
+    expect(scheduler.getState().isPlaying).toBe(false);
+    expect(scheduler.getState().sendError).toEqual({ error: boom });
   });
 });
 
