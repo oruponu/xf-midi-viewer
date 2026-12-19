@@ -219,7 +219,7 @@ export class MidiScheduler {
     const previous = this.output;
     const isPlaying = this.intervalHandle !== null;
     const position = this.getPosition();
-    if (previous) this.silence(previous);
+    if (previous) this.silence(previous, false);
     this.output = output;
     if (isPlaying && output !== null) this.restart(position);
   }
@@ -351,7 +351,7 @@ export class MidiScheduler {
   private restart(position: number): void {
     const { sequence, output } = this;
     if (!sequence || !output) return;
-    const resumeAtMs = this.silence(output, this.reportSendFailure);
+    const resumeAtMs = this.silence(output, true, this.reportSendFailure);
     const startOffset = Math.min(position, Math.max(0, sequence.durationSeconds - 0.01));
     this.timeline = [{ atMs: resumeAtMs, position: startOffset, rate: this.state.playbackRate }];
     this.displayFloor = startOffset;
@@ -373,9 +373,20 @@ export class MidiScheduler {
     this.scheduleWindow(startOffset, nowMs);
   }
 
-  private silence(output: MidiOutputLike, onFailure?: (failure: MidiSendFailure) => void): number {
+  private silence(
+    output: MidiOutputLike,
+    restarting: boolean,
+    onFailure?: (failure: MidiSendFailure) => void,
+  ): number {
     const nowMs = this.now();
     const pendingUntil = this.fences.get(output) ?? 0;
+    const hasLongBuffer = pendingUntil > nowMs + LOOKAHEAD_MS;
+    if (restarting) {
+      // Also unmutes an output that was muted when playback switched away from it.
+      output.muteUntil?.(hasLongBuffer ? pendingUntil : nowMs);
+    } else if (hasLongBuffer) {
+      output.muteUntil?.(Infinity);
+    }
     sendMidiPanic(output, nowMs, onFailure);
     this.extendFence(output, nowMs);
     if (pendingUntil <= nowMs) return nowMs;
@@ -389,7 +400,7 @@ export class MidiScheduler {
   private stopInternal(resetPosition: boolean, at?: number): void {
     const position = resetPosition ? 0 : (at ?? this.getPosition());
     this.clearTimer();
-    if (this.output) this.silence(this.output, this.reportSendFailure);
+    if (this.output) this.silence(this.output, false, this.reportSendFailure);
     this.settle(position);
   }
 

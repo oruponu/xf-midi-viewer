@@ -160,6 +160,7 @@ interface OutputOptions {
   clear?: boolean;
   now?: () => number;
   latencyMs?: () => number;
+  muteUntil?: (timestampMs: number) => void;
 }
 
 function createOutput(options: OutputOptions = {}) {
@@ -175,6 +176,7 @@ function createOutput(options: OutputOptions = {}) {
   };
   if (options.clear !== false) output.clear = () => {};
   if (options.latencyMs) output.latencyMs = options.latencyMs;
+  if (options.muteUntil) output.muteUntil = options.muteUntil;
   return {
     output,
     sent,
@@ -982,6 +984,15 @@ describe('MidiScheduler bufferForRender', () => {
   const everyTenMs = (count: number) =>
     Array.from({ length: count }, (_, i) => msg(i * 0.01, [0x90, i % 128, 100]));
 
+  function setupMuting(messages: PlaybackMidiMessage[], durationSeconds: number) {
+    const mutes: number[] = [];
+    const result = setup(messages, durationSeconds, 0, {
+      clear: false,
+      muteUntil: (timestampMs) => mutes.push(timestampMs),
+    });
+    return { ...result, mutes };
+  }
+
   for (const rate of [0.5, 1, 2]) {
     test(`sends exactly 300ms ahead in real time at rate ${rate}`, () => {
       const { scheduler, out } = setup(everyTenMs(200), 2);
@@ -1121,6 +1132,54 @@ describe('MidiScheduler bufferForRender', () => {
 
     expect(scheduler.getState().isPlaying).toBe(false);
     expect(scheduler.getState().sendError).toEqual({ error: boom });
+  });
+
+  test('stopping mutes the output only while a long buffer remains', () => {
+    const { clock, scheduler, mutes } = setupMuting(everyTenMs(200), 2);
+    scheduler.play();
+    clock.advance(100);
+    mutes.length = 0;
+    scheduler.pause();
+    expect(mutes).toEqual([]);
+
+    clock.advance(100);
+    scheduler.play();
+    scheduler.bufferForRender();
+    mutes.length = 0;
+    scheduler.pause();
+    expect(mutes).toEqual([Infinity]);
+  });
+
+  test('seeking mutes the output until the restart time', () => {
+    const { clock, scheduler, mutes } = setupMuting(everyTenMs(200), 2);
+    scheduler.play();
+    mutes.length = 0;
+    scheduler.seek(1);
+    expect(mutes).toEqual([clock.now]);
+
+    clock.advance(200);
+    scheduler.bufferForRender();
+    const bufferedUntil = clock.now + 300;
+    mutes.length = 0;
+    scheduler.seek(0.5);
+    expect(mutes).toHaveLength(1);
+    expect(mutes[0]!).toBeLessThanOrEqual(bufferedUntil + 1e-6);
+    expect(mutes[0]!).toBeGreaterThan(bufferedUntil - 11);
+  });
+
+  test('switching outputs mutes the old one and restores it on the way back', () => {
+    const { clock, scheduler, out, mutes } = setupMuting(everyTenMs(200), 2);
+    const other = createOutput({ clear: false, now: () => clock.now });
+    scheduler.play();
+    scheduler.bufferForRender();
+    mutes.length = 0;
+
+    scheduler.setOutput(other.output);
+    expect(mutes).toEqual([Infinity]);
+
+    clock.advance(400);
+    scheduler.setOutput(out.output);
+    expect(mutes).toEqual([Infinity, clock.now]);
   });
 });
 
