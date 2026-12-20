@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { filterSongs, sortSongs } from './songSearch.ts';
+import { filterSongs, insertSong, sortSongs } from './songSearch.ts';
 import type { SongInfo } from './songInfo.ts';
 
 const kaerimichi: SongInfo = {
@@ -57,5 +57,35 @@ describe('sortSongs', () => {
       '365歩',
       'BLUE SKY',
     ]);
+  });
+});
+
+describe('insertSong', () => {
+  test('keeps the same order as sorting every song, whatever the order of adding', () => {
+    const orders = [all, all.toReversed(), [steps, etude, blueSky, kaerimichi]];
+    for (const songs of orders) {
+      expect(songs.reduce<SongInfo[]>(insertSong, [])).toEqual(sortSongs(all));
+    }
+  });
+
+  test('orders songs with the same title by file name', () => {
+    const copies = ['b', 'c', 'a'].map((name) => ({ ...etude, fileName: `${name}.mid` }));
+    expect(copies.reduce<SongInfo[]>(insertSong, []).map((s) => s.fileName)).toEqual([
+      'a.mid',
+      'b.mid',
+      'c.mid',
+    ]);
+  });
+
+  test('replaces the song with the same file name and moves it to its new place', () => {
+    const songs = sortSongs(all);
+    const renamed = { ...etude, title: 'わかれみち' };
+    expect(insertSong(songs, renamed).map((s) => s.title)).toEqual([
+      '帰り道の歌',
+      '365歩',
+      'BLUE SKY',
+      'わかれみち',
+    ]);
+    expect(songs).toEqual(sortSongs(all));
   });
 });

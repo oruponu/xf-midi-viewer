@@ -4,7 +4,7 @@ import type { SavedLibrarySource } from './libraryStore.ts';
 import { topLevelMidiFiles } from './midiFiles.ts';
 import { isSongInfoOutdated, readSongInfo, sameSongInfo } from './songInfo.ts';
 import type { SongInfo } from './songInfo.ts';
-import { sortSongs } from './songSearch.ts';
+import { insertSong, sortSongs } from './songSearch.ts';
 
 export interface LibraryNotice {
   id: number;
@@ -104,15 +104,9 @@ export function createLibraryController(
     noticeCount += 1;
     update({ notice: { id: noticeCount, kind, fileNames } });
   };
-  const addSong = (info: SongInfo) =>
-    update({
-      songs: sortSongs([...state.songs.filter((s) => s.fileName !== info.fileName), info]),
-    });
+  const addSong = (info: SongInfo) => update({ songs: insertSong(state.songs, info) });
   const replaceSong = (info: SongInfo) => {
-    if (!state.songs.some((s) => s.fileName === info.fileName)) return;
-    update({
-      songs: sortSongs(state.songs.map((s) => (s.fileName === info.fileName ? info : s))),
-    });
+    if (state.songs.some((s) => s.fileName === info.fileName)) addSong(info);
   };
   const removeSongs = (fileNames: readonly string[]) => {
     const removed = new Set(fileNames);

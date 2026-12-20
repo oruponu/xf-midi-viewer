@@ -33,10 +33,34 @@ export function filterSongs(songs: readonly SongInfo[], query: string): SongInfo
 
 export function sortSongs(songs: readonly SongInfo[]): SongInfo[] {
   return songs
-    .map((song) => ({ song, key: normalizeForSearch(song.titleReading ?? song.title) }))
-    .sort(
-      (a, b) =>
-        collator.compare(a.key, b.key) || collator.compare(a.song.fileName, b.song.fileName),
-    )
+    .map(toSortable)
+    .sort(compareSortable)
     .map(({ song }) => song);
+}
+
+export function insertSong(sorted: readonly SongInfo[], song: SongInfo): SongInfo[] {
+  const songs = sorted.filter((s) => s.fileName !== song.fileName);
+  const inserted = toSortable(song);
+  let lo = 0;
+  let hi = songs.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (compareSortable(toSortable(songs[mid]!), inserted) <= 0) lo = mid + 1;
+    else hi = mid;
+  }
+  songs.splice(lo, 0, song);
+  return songs;
+}
+
+interface SortableSong {
+  song: SongInfo;
+  key: string;
+}
+
+function toSortable(song: SongInfo): SortableSong {
+  return { song, key: normalizeForSearch(song.titleReading ?? song.title) };
+}
+
+function compareSortable(a: SortableSong, b: SortableSong): number {
+  return collator.compare(a.key, b.key) || collator.compare(a.song.fileName, b.song.fileName);
 }
