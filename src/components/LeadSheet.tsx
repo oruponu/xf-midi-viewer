@@ -1,17 +1,18 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useMediaQuery } from '../hooks/useMediaQuery.ts';
-import { barDemands, barFits, labelScale } from '../lib/layout/barFit.ts';
-import type { LabelDemands, MeasuredLabel } from '../lib/layout/barFit.ts';
+import { barDemands, barFits, labelScale, sampleLabels } from '../lib/layout/barFit.ts';
+import type { BarDemand, LabelDemands, LabelSamples, MeasuredLabel } from '../lib/layout/barFit.ts';
 import { barTempos } from '../lib/layout/barTempos.ts';
 import { PANEL_INSET_CHANGE_EVENT } from '../lib/layout/panelCover.ts';
 import {
   barCellAt,
   buildScoreRows,
   countScoreBars,
+  placeInRows,
   sameScoreRows,
 } from '../lib/layout/scoreRows.ts';
-import type { ScoreRowSpec } from '../lib/layout/scoreRows.ts';
+import type { PlacedInRow, ScoreRowSpec } from '../lib/layout/scoreRows.ts';
 import { labelSpan, spreadLabels } from '../lib/layout/spread.ts';
 import type { SpreadItem } from '../lib/layout/spread.ts';
 import type { PlaybackScheduler } from '../lib/player/scheduler.ts';
@@ -48,22 +49,7 @@ interface LabelFit {
   width: number;
 }
 
-interface Placement {
-  xPercent: number;
-  barIndex: number;
-}
-
-interface PlacedChord extends Placement {
-  msg: ChordMessage;
-}
-
-interface PlacedRehearsal extends Placement {
-  msg: RehearsalMessage;
-}
-
-interface PlacedSyllable extends Placement {
-  syllable: LyricSyllable;
-}
+type LabelSize = Omit<MeasuredLabel, 'bar'>;
 
 interface LeadSheetProps {
   chords: ChordMessage[];
@@ -106,6 +92,15 @@ export const LeadSheet = memo(function LeadSheet({
   const barsPerRow = isNarrow ? NARROW_BARS_PER_ROW : BARS_PER_ROW;
   const largeLabels = useMediaQuery(LARGE_LABELS_QUERY);
 
+  const chordSamples = useMemo(
+    () => sampleLabels(chords, (c) => formatChordLabel(c, timing, keyShifts, chordDegrees)),
+    [chords, timing, keyShifts, chordDegrees],
+  );
+  const lyricSamples = useMemo(
+    () => sampleLabels(renderable, (s) => JSON.stringify(s.runs)),
+    [renderable],
+  );
+
   const scoreRef = useRef<HTMLDivElement | null>(null);
   const measureRef = useRef<HTMLDivElement | null>(null);
   const [labelFit, setLabelFit] = useState<LabelFit | null>(null);
@@ -115,7 +110,16 @@ export const LeadSheet = memo(function LeadSheet({
     const layer = measureRef.current;
     if (!score || !layer) return;
     let cancelled = false;
-    let demands = measureDemands(layer);
+    const measure = () => ({
+      chords: measureSamples(layer.querySelector('.score-measure-chords')),
+      lyrics: measureSamples(layer.querySelector('.score-measure-lyrics')),
+    });
+    const demandsOf = (sizes: ReturnType<typeof measure>): LabelDemands => ({
+      chords: layerDemands(sizes.chords, chords, chordSamples, timing, CHORD_PAD, CHORD_GAP),
+      lyrics: layerDemands(sizes.lyrics, renderable, lyricSamples, timing, LYRIC_PAD, LYRIC_GAP),
+    });
+    const sizes = measure();
+    let demands = demandsOf(sizes);
     const update = () => {
       const width = score.clientWidth;
       setLabelFit((prev) =>
@@ -127,14 +131,16 @@ export const LeadSheet = memo(function LeadSheet({
     observer.observe(score);
     void document.fonts.ready.then(() => {
       if (cancelled) return;
-      demands = measureDemands(layer);
+      const measured = measure();
+      if (JSON.stringify(measured) === JSON.stringify(sizes)) return;
+      demands = demandsOf(measured);
       update();
     });
     return () => {
       cancelled = true;
       observer.disconnect();
     };
-  }, [chords, renderable, timing, keyShifts, chordDegrees, totalBars, largeLabels]);
+  }, [chords, renderable, chordSamples, lyricSamples, timing, totalBars, largeLabels]);
 
   const builtRows = useMemo<ScoreRowSpec[]>(() => {
     const sectionStartBars = rehearsals.flatMap((r) => tickToBarBeat(r.tick, timing)?.bar ?? []);
@@ -148,6 +154,28 @@ export const LeadSheet = memo(function LeadSheet({
   // A new array for the same rows would restart the playhead effect, which auto-scrolls.
   const [rows, setRows] = useState(builtRows);
   if (rows !== builtRows && !sameScoreRows(rows, builtRows)) setRows(builtRows);
+
+  const placed = useMemo(() => {
+    const positionOf = ({ tick }: { tick: number }) => barPositionAt(tick, timing);
+    return {
+      chords: placeInRows(chords, positionOf, rows),
+      rehearsals: placeInRows(rehearsals, positionOf, rows),
+      syllables: placeInRows(renderable, positionOf, rows),
+    };
+  }, [chords, rehearsals, renderable, timing, rows]);
+
+  // Whatever moves the labels also changes the rows or the fit.
+  useLayoutEffect(() => {
+    const score = scoreRef.current;
+    if (!score || labelFit === null) return;
+    const rowEls = score.querySelectorAll<HTMLElement>(':scope > .score-row');
+    // Every row is read before any is written, or each row would lay the page out again.
+    const shifts = rows.flatMap(({ barCount }, i) => [
+      ...labelShifts(rowEls[i]?.querySelector('.score-chords'), barCount, CHORD_PAD, CHORD_GAP),
+      ...labelShifts(rowEls[i]?.querySelector('.score-lyrics'), barCount, LYRIC_PAD, LYRIC_GAP),
+    ]);
+    for (const { el, dx } of shifts) el.style.transform = `translateX(${dx}px)`;
+  }, [rows, labelFit]);
 
   const barTimeSignatures = useMemo(() => {
     const map = new Map<number, TimeSignature>();
@@ -283,7 +311,7 @@ export const LeadSheet = memo(function LeadSheet({
   return (
     <div className="card lead-sheet">
       <div className="score" ref={scoreRef}>
-        {rows.map((row) => {
+        {rows.map((row, i) => {
           const scales = rowScales(labelFit, row);
           return (
             <ScoreRow
@@ -293,9 +321,9 @@ export const LeadSheet = memo(function LeadSheet({
               barsPerRow={row.barsPerRow}
               chordScale={scales.chord}
               lyricScale={scales.lyric}
-              chords={chords}
-              rehearsals={rehearsals}
-              syllables={renderable}
+              chords={placed.chords[i]!}
+              rehearsals={placed.rehearsals[i]!}
+              syllables={placed.syllables[i]!}
               timing={timing}
               barTimeSignatures={barTimeSignatures}
               barKeySignatures={barKeySignatures}
@@ -308,11 +336,10 @@ export const LeadSheet = memo(function LeadSheet({
       </div>
       <div className="score-measure" ref={measureRef} aria-hidden="true">
         <div className="score-measure-chords">
-          {chords.map((c, i) => (
+          {chordSamples.samples.map((c, i) => (
             <ChordLabel
               key={i}
               msg={c}
-              bar={barNumberAt(c.tick, timing)}
               timing={timing}
               keyShifts={keyShifts}
               chordDegrees={chordDegrees}
@@ -320,8 +347,8 @@ export const LeadSheet = memo(function LeadSheet({
           ))}
         </div>
         <div className="score-measure-lyrics">
-          {renderable.map((s, i) => (
-            <LyricLabel key={i} syllable={s} bar={barNumberAt(s.tick, timing)} />
+          {lyricSamples.samples.map((s, i) => (
+            <LyricLabel key={i} syllable={s} />
           ))}
         </div>
       </div>
@@ -355,7 +382,7 @@ function sameKeyDisplay(a: KeySignature, b: KeySignature): boolean {
   return a.sharps === b.sharps && a.mode === b.mode;
 }
 
-function ScoreRow({
+const ScoreRow = memo(function ScoreRow({
   startBar,
   barCount,
   barsPerRow,
@@ -376,9 +403,9 @@ function ScoreRow({
   barsPerRow: number;
   chordScale: number;
   lyricScale: number;
-  chords: ChordMessage[];
-  rehearsals: RehearsalMessage[];
-  syllables: LyricSyllable[];
+  chords: PlacedInRow<ChordMessage>[];
+  rehearsals: PlacedInRow<RehearsalMessage>[];
+  syllables: PlacedInRow<LyricSyllable>[];
   timing: SmfTiming;
   barTimeSignatures: Map<number, TimeSignature>;
   barKeySignatures: Map<number, KeySignatureChange>;
@@ -386,60 +413,6 @@ function ScoreRow({
   keyShifts: readonly KeyShiftChange[];
   chordDegrees: boolean;
 }) {
-  const startPos = startBar - 1;
-  const endPos = startPos + barCount;
-
-  const placedChords = useMemo<PlacedChord[]>(() => {
-    const out: PlacedChord[] = [];
-    for (const c of chords) {
-      const p = placeIfInRow(c.tick, timing, startPos, endPos, barCount);
-      if (p !== null) out.push({ msg: c, ...p });
-    }
-    return out;
-  }, [chords, timing, startPos, endPos, barCount]);
-
-  const placedRehearsals = useMemo<PlacedRehearsal[]>(() => {
-    const out: PlacedRehearsal[] = [];
-    for (const r of rehearsals) {
-      const p = placeIfInRow(r.tick, timing, startPos, endPos, barCount);
-      if (p !== null) out.push({ msg: r, ...p });
-    }
-    return out;
-  }, [rehearsals, timing, startPos, endPos, barCount]);
-
-  const placedSyllables = useMemo<PlacedSyllable[]>(() => {
-    const out: PlacedSyllable[] = [];
-    for (const s of syllables) {
-      const p = placeIfInRow(s.tick, timing, startPos, endPos, barCount);
-      if (p !== null) out.push({ syllable: s, ...p });
-    }
-    return out;
-  }, [syllables, timing, startPos, endPos, barCount]);
-
-  const staffRef = useRef<HTMLDivElement | null>(null);
-  const chordsRef = useRef<HTMLDivElement | null>(null);
-  const lyricsRef = useRef<HTMLDivElement | null>(null);
-
-  useLayoutEffect(() => {
-    const staff = staffRef.current;
-    if (!staff) return;
-    const layout = () => {
-      spreadLayer(chordsRef.current, barCount, CHORD_PAD, CHORD_GAP);
-      spreadLayer(lyricsRef.current, barCount, LYRIC_PAD, LYRIC_GAP);
-    };
-    layout();
-    let cancelled = false;
-    void document.fonts.ready.then(() => {
-      if (!cancelled) layout();
-    });
-    const observer = new ResizeObserver(layout);
-    observer.observe(staff);
-    return () => {
-      cancelled = true;
-      observer.disconnect();
-    };
-  }, [placedChords, placedSyllables, barCount, keyShifts, chordDegrees, chordScale, lyricScale]);
-
   const bars = useMemo(
     () => Array.from({ length: barCount }, (_, i) => startBar + i),
     [barCount, startBar],
@@ -449,7 +422,7 @@ function ScoreRow({
     <div className="score-row" style={{ width: `${(barCount / barsPerRow) * 100}%` }}>
       <span className="score-playhead" aria-hidden="true" style={{ opacity: 0 }} />
       <div className="score-rehearsals">
-        {placedRehearsals.map((p, i) => (
+        {rehearsals.map((p, i) => (
           <span
             key={i}
             className={
@@ -457,13 +430,13 @@ function ScoreRow({
             }
             style={{ left: `${p.xPercent}%` }}
           >
-            {p.msg.letter}
-            {"'".repeat(p.msg.variation)}
+            {p.item.letter}
+            {"'".repeat(p.item.variation)}
           </span>
         ))}
       </div>
 
-      <div className="score-staff" ref={staffRef}>
+      <div className="score-staff">
         <div className="score-bars">
           {bars.map((bar) => {
             const sig = barTimeSignatures.get(bar);
@@ -506,15 +479,11 @@ function ScoreRow({
           })}
         </div>
 
-        <div
-          className="score-chords"
-          ref={chordsRef}
-          style={scaleStyle('--score-chord-scale', chordScale)}
-        >
-          {placedChords.map((p, i) => (
+        <div className="score-chords" style={scaleStyle('--score-chord-scale', chordScale)}>
+          {chords.map((p, i) => (
             <ChordLabel
               key={i}
-              msg={p.msg}
+              msg={p.item}
               bar={p.barIndex}
               left={p.xPercent}
               timing={timing}
@@ -524,21 +493,17 @@ function ScoreRow({
           ))}
         </div>
 
-        {placedSyllables.length > 0 && (
-          <div
-            className="score-lyrics"
-            ref={lyricsRef}
-            style={scaleStyle('--score-lyric-scale', lyricScale)}
-          >
-            {placedSyllables.map((p, i) => (
-              <LyricLabel key={i} syllable={p.syllable} bar={p.barIndex} left={p.xPercent} />
+        {syllables.length > 0 && (
+          <div className="score-lyrics" style={scaleStyle('--score-lyric-scale', lyricScale)}>
+            {syllables.map((p, i) => (
+              <LyricLabel key={i} syllable={p.item} bar={p.barIndex} left={p.xPercent} />
             ))}
           </div>
         )}
       </div>
     </div>
   );
-}
+});
 
 function ChordLabel({
   msg,
@@ -549,7 +514,7 @@ function ChordLabel({
   chordDegrees,
 }: {
   msg: ChordMessage;
-  bar: number;
+  bar?: number;
   left?: number;
   timing: SmfTiming;
   keyShifts: readonly KeyShiftChange[];
@@ -573,7 +538,7 @@ function LyricLabel({
   left,
 }: {
   syllable: LyricSyllable;
-  bar: number;
+  bar?: number;
   left?: number;
 }) {
   return (
@@ -621,20 +586,13 @@ function barPositionAt(tick: number, timing: SmfTiming): number {
   return bb.bar - 1 + beatPos / sig.numerator;
 }
 
-function placeIfInRow(
-  tick: number,
-  timing: SmfTiming,
-  startPos: number,
-  endPos: number,
+function labelShifts(
+  layer: Element | null | undefined,
   barCount: number,
-): Placement | null {
-  const pos = barPositionAt(tick, timing);
-  if (pos < startPos || pos >= endPos) return null;
-  return { xPercent: ((pos - startPos) / barCount) * 100, barIndex: Math.floor(pos - startPos) };
-}
-
-function spreadLayer(layer: HTMLElement | null, barCount: number, pad: number, gap: number): void {
-  if (!layer) return;
+  pad: number,
+  gap: number,
+): { el: HTMLElement; dx: number }[] {
+  if (!layer) return [];
   const els = Array.from(layer.children) as HTMLElement[];
   const anchors = els.map((el) => el.offsetLeft);
   const items = els.map((el, i) => measureLabel(el, anchors[i]! + pad));
@@ -667,7 +625,7 @@ function spreadLayer(layer: HTMLElement | null, barCount: number, pad: number, g
     place(order, pad, width - pad);
   }
 
-  els.forEach((el, i) => (el.style.transform = `translateX(${xs[i]! - anchors[i]!}px)`));
+  return els.map((el, i) => ({ el, dx: xs[i]! - anchors[i]! }));
 }
 
 function measureLabel(el: HTMLElement, x: number): SpreadItem {
@@ -699,28 +657,27 @@ function rowScales(fit: LabelFit | null, row: ScoreRowSpec): { chord: number; ly
   };
 }
 
-function measureDemands(layer: HTMLElement): LabelDemands {
-  return {
-    chords: barDemands(
-      measureLabels(layer.querySelector('.score-measure-chords')),
-      CHORD_PAD,
-      CHORD_GAP,
-    ),
-    lyrics: barDemands(
-      measureLabels(layer.querySelector('.score-measure-lyrics')),
-      LYRIC_PAD,
-      LYRIC_GAP,
-    ),
-  };
+function layerDemands<T extends { tick: number }>(
+  sizes: readonly LabelSize[],
+  labels: readonly T[],
+  { sampleOf }: LabelSamples<T>,
+  timing: SmfTiming,
+  pad: number,
+  gap: number,
+): Map<number, BarDemand> {
+  const measured = labels.map((label, i) => ({
+    bar: barNumberAt(label.tick, timing),
+    ...sizes[sampleOf[i]!]!,
+  }));
+  return barDemands(measured, pad, gap);
 }
 
-function measureLabels(layer: Element | null): MeasuredLabel[] {
+function measureSamples(layer: Element | null): LabelSize[] {
   if (!layer) return [];
   return Array.from(layer.children as HTMLCollectionOf<HTMLElement>, (el) => {
     const { left, right } = measureLabel(el, 0);
     const style = getComputedStyle(el);
     return {
-      bar: Number(el.dataset.bar ?? '0'),
       left,
       right,
       fixed: parseFloat(style.paddingLeft) + parseFloat(style.paddingRight),

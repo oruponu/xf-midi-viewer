@@ -1,7 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { MAX_BARS } from '../smf/timing.ts';
 import type { SmfTiming } from '../smf/timing.ts';
-import { barCellAt, buildScoreRows, countScoreBars, sameScoreRows } from './scoreRows.ts';
+import {
+  barCellAt,
+  buildScoreRows,
+  countScoreBars,
+  placeInRows,
+  sameScoreRows,
+} from './scoreRows.ts';
 import type { BarFit } from './scoreRows.ts';
 
 const rows = (barsPerRow: number, ...specs: [number, number][]) =>
@@ -166,6 +172,33 @@ describe('countScoreBars', () => {
 
   test('stops at MAX_BARS for a mark far after the end of the song', () => {
     expect(countScoreBars([0, BAR * 20_000], BAR, timing)).toBe(MAX_BARS);
+  });
+});
+
+describe('placeInRows', () => {
+  const split = [row(1, 4, 4), row(5, 2, 2), row(7, 2, 2)];
+  const place = (positions: number[]) => placeInRows(positions, (pos) => pos, split);
+
+  test('returns a list for every row, empty or not', () => {
+    expect(place([])).toEqual([[], [], []]);
+  });
+
+  test('places items by their position in their row', () => {
+    expect(place([0, 2.5, 4, 5.5, 7])).toEqual([
+      [
+        { item: 0, xPercent: 0, barIndex: 0 },
+        { item: 2.5, xPercent: 62.5, barIndex: 2 },
+      ],
+      [
+        { item: 4, xPercent: 0, barIndex: 0 },
+        { item: 5.5, xPercent: 75, barIndex: 1 },
+      ],
+      [{ item: 7, xPercent: 50, barIndex: 1 }],
+    ]);
+  });
+
+  test('keeps the order of the items and leaves out those outside the rows', () => {
+    expect(place([3, 8, 1, -1])[0]!.map((p) => p.item)).toEqual([3, 1]);
   });
 });
 
