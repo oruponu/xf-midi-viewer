@@ -322,6 +322,28 @@ describe('tickToSeconds', () => {
     expect(tickToSeconds(1440, sequence)).toBe(2);
   });
 
+  test('uses the tempo in effect at each tick, boundaries included', () => {
+    const tempos = [500_000, 250_000, 1_000_000, 500_000, 2_000_000];
+    const ticks = [0, 240, 479, 480, 481, 960, 1200, 1440, 1919, 1920, 2400];
+    const sequence = buildPlaybackSequence(
+      makeSmf([
+        track(tempos.map((value, i) => tempo(i === 0 ? 0 : 480, value))),
+        track(ticks.map((tick, i) => programChange(tick - (ticks[i - 1] ?? 0), i))),
+      ]),
+    );
+
+    const expected = ticks.map((tick) =>
+      tempos.reduce((sum, value, i) => {
+        const end = i === tempos.length - 1 ? Infinity : (i + 1) * 480;
+        const spent = Math.max(0, Math.min(tick, end) - i * 480);
+        return sum + (spent * value) / 480 / 1_000_000;
+      }, 0),
+    );
+    sequence.midiMessages.forEach((m, i) => expect(m.seconds).toBeCloseTo(expected[i]!, 9));
+    ticks.forEach((tick, i) => expect(tickToSeconds(tick, sequence)).toBeCloseTo(expected[i]!, 9));
+    expect(sequence.midiMessages).toHaveLength(ticks.length);
+  });
+
   test('spends no time in a zero tempo segment like the playback timeline', () => {
     const sequence = buildPlaybackSequence(
       makeSmf([
