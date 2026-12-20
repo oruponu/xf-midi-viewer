@@ -9,9 +9,10 @@ import {
   barCellAt,
   buildScoreRows,
   countScoreBars,
+  placeInRows,
   sameScoreRows,
 } from '../lib/layout/scoreRows.ts';
-import type { ScoreRowSpec } from '../lib/layout/scoreRows.ts';
+import type { PlacedInRow, ScoreRowSpec } from '../lib/layout/scoreRows.ts';
 import { labelSpan, spreadLabels } from '../lib/layout/spread.ts';
 import type { SpreadItem } from '../lib/layout/spread.ts';
 import type { PlaybackScheduler } from '../lib/player/scheduler.ts';
@@ -46,23 +47,6 @@ const STAFF_BORDER = 2;
 interface LabelFit {
   demands: LabelDemands;
   width: number;
-}
-
-interface Placement {
-  xPercent: number;
-  barIndex: number;
-}
-
-interface PlacedChord extends Placement {
-  msg: ChordMessage;
-}
-
-interface PlacedRehearsal extends Placement {
-  msg: RehearsalMessage;
-}
-
-interface PlacedSyllable extends Placement {
-  syllable: LyricSyllable;
 }
 
 interface LeadSheetProps {
@@ -148,6 +132,15 @@ export const LeadSheet = memo(function LeadSheet({
   // A new array for the same rows would restart the playhead effect, which auto-scrolls.
   const [rows, setRows] = useState(builtRows);
   if (rows !== builtRows && !sameScoreRows(rows, builtRows)) setRows(builtRows);
+
+  const placed = useMemo(() => {
+    const positionOf = ({ tick }: { tick: number }) => barPositionAt(tick, timing);
+    return {
+      chords: placeInRows(chords, positionOf, rows),
+      rehearsals: placeInRows(rehearsals, positionOf, rows),
+      syllables: placeInRows(renderable, positionOf, rows),
+    };
+  }, [chords, rehearsals, renderable, timing, rows]);
 
   const barTimeSignatures = useMemo(() => {
     const map = new Map<number, TimeSignature>();
@@ -283,7 +276,7 @@ export const LeadSheet = memo(function LeadSheet({
   return (
     <div className="card lead-sheet">
       <div className="score" ref={scoreRef}>
-        {rows.map((row) => {
+        {rows.map((row, i) => {
           const scales = rowScales(labelFit, row);
           return (
             <ScoreRow
@@ -293,9 +286,9 @@ export const LeadSheet = memo(function LeadSheet({
               barsPerRow={row.barsPerRow}
               chordScale={scales.chord}
               lyricScale={scales.lyric}
-              chords={chords}
-              rehearsals={rehearsals}
-              syllables={renderable}
+              chords={placed.chords[i]!}
+              rehearsals={placed.rehearsals[i]!}
+              syllables={placed.syllables[i]!}
               timing={timing}
               barTimeSignatures={barTimeSignatures}
               barKeySignatures={barKeySignatures}
@@ -355,7 +348,7 @@ function sameKeyDisplay(a: KeySignature, b: KeySignature): boolean {
   return a.sharps === b.sharps && a.mode === b.mode;
 }
 
-function ScoreRow({
+const ScoreRow = memo(function ScoreRow({
   startBar,
   barCount,
   barsPerRow,
@@ -376,9 +369,9 @@ function ScoreRow({
   barsPerRow: number;
   chordScale: number;
   lyricScale: number;
-  chords: ChordMessage[];
-  rehearsals: RehearsalMessage[];
-  syllables: LyricSyllable[];
+  chords: PlacedInRow<ChordMessage>[];
+  rehearsals: PlacedInRow<RehearsalMessage>[];
+  syllables: PlacedInRow<LyricSyllable>[];
   timing: SmfTiming;
   barTimeSignatures: Map<number, TimeSignature>;
   barKeySignatures: Map<number, KeySignatureChange>;
@@ -386,36 +379,6 @@ function ScoreRow({
   keyShifts: readonly KeyShiftChange[];
   chordDegrees: boolean;
 }) {
-  const startPos = startBar - 1;
-  const endPos = startPos + barCount;
-
-  const placedChords = useMemo<PlacedChord[]>(() => {
-    const out: PlacedChord[] = [];
-    for (const c of chords) {
-      const p = placeIfInRow(c.tick, timing, startPos, endPos, barCount);
-      if (p !== null) out.push({ msg: c, ...p });
-    }
-    return out;
-  }, [chords, timing, startPos, endPos, barCount]);
-
-  const placedRehearsals = useMemo<PlacedRehearsal[]>(() => {
-    const out: PlacedRehearsal[] = [];
-    for (const r of rehearsals) {
-      const p = placeIfInRow(r.tick, timing, startPos, endPos, barCount);
-      if (p !== null) out.push({ msg: r, ...p });
-    }
-    return out;
-  }, [rehearsals, timing, startPos, endPos, barCount]);
-
-  const placedSyllables = useMemo<PlacedSyllable[]>(() => {
-    const out: PlacedSyllable[] = [];
-    for (const s of syllables) {
-      const p = placeIfInRow(s.tick, timing, startPos, endPos, barCount);
-      if (p !== null) out.push({ syllable: s, ...p });
-    }
-    return out;
-  }, [syllables, timing, startPos, endPos, barCount]);
-
   const staffRef = useRef<HTMLDivElement | null>(null);
   const chordsRef = useRef<HTMLDivElement | null>(null);
   const lyricsRef = useRef<HTMLDivElement | null>(null);
@@ -438,7 +401,7 @@ function ScoreRow({
       cancelled = true;
       observer.disconnect();
     };
-  }, [placedChords, placedSyllables, barCount, keyShifts, chordDegrees, chordScale, lyricScale]);
+  }, [chords, syllables, barCount, keyShifts, chordDegrees, chordScale, lyricScale]);
 
   const bars = useMemo(
     () => Array.from({ length: barCount }, (_, i) => startBar + i),
@@ -449,7 +412,7 @@ function ScoreRow({
     <div className="score-row" style={{ width: `${(barCount / barsPerRow) * 100}%` }}>
       <span className="score-playhead" aria-hidden="true" style={{ opacity: 0 }} />
       <div className="score-rehearsals">
-        {placedRehearsals.map((p, i) => (
+        {rehearsals.map((p, i) => (
           <span
             key={i}
             className={
@@ -457,8 +420,8 @@ function ScoreRow({
             }
             style={{ left: `${p.xPercent}%` }}
           >
-            {p.msg.letter}
-            {"'".repeat(p.msg.variation)}
+            {p.item.letter}
+            {"'".repeat(p.item.variation)}
           </span>
         ))}
       </div>
@@ -511,10 +474,10 @@ function ScoreRow({
           ref={chordsRef}
           style={scaleStyle('--score-chord-scale', chordScale)}
         >
-          {placedChords.map((p, i) => (
+          {chords.map((p, i) => (
             <ChordLabel
               key={i}
-              msg={p.msg}
+              msg={p.item}
               bar={p.barIndex}
               left={p.xPercent}
               timing={timing}
@@ -524,21 +487,21 @@ function ScoreRow({
           ))}
         </div>
 
-        {placedSyllables.length > 0 && (
+        {syllables.length > 0 && (
           <div
             className="score-lyrics"
             ref={lyricsRef}
             style={scaleStyle('--score-lyric-scale', lyricScale)}
           >
-            {placedSyllables.map((p, i) => (
-              <LyricLabel key={i} syllable={p.syllable} bar={p.barIndex} left={p.xPercent} />
+            {syllables.map((p, i) => (
+              <LyricLabel key={i} syllable={p.item} bar={p.barIndex} left={p.xPercent} />
             ))}
           </div>
         )}
       </div>
     </div>
   );
-}
+});
 
 function ChordLabel({
   msg,
@@ -619,18 +582,6 @@ function barPositionAt(tick: number, timing: SmfTiming): number {
   const ticksPerBeat = Math.max(1, Math.round((timing.ppq * 4) / sig.denominator));
   const beatPos = bb.beat - 1 + bb.tickInBeat / ticksPerBeat;
   return bb.bar - 1 + beatPos / sig.numerator;
-}
-
-function placeIfInRow(
-  tick: number,
-  timing: SmfTiming,
-  startPos: number,
-  endPos: number,
-  barCount: number,
-): Placement | null {
-  const pos = barPositionAt(tick, timing);
-  if (pos < startPos || pos >= endPos) return null;
-  return { xPercent: ((pos - startPos) / barCount) * 100, barIndex: Math.floor(pos - startPos) };
 }
 
 function spreadLayer(layer: HTMLElement | null, barCount: number, pad: number, gap: number): void {

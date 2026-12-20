@@ -24,6 +24,29 @@ export function barCellAt(pos: number, rows: readonly ScoreRowSpec[]): BarCell |
   return null;
 }
 
+export interface PlacedInRow<T> {
+  item: T;
+  xPercent: number;
+  barIndex: number;
+}
+
+export function placeInRows<T>(
+  items: readonly T[],
+  positionOf: (item: T) => number,
+  rows: readonly ScoreRowSpec[],
+): PlacedInRow<T>[][] {
+  const placed: PlacedInRow<T>[][] = rows.map(() => []);
+  for (const item of items) {
+    const pos = positionOf(item);
+    const at = barCellAt(pos, rows);
+    if (at === null) continue;
+    const { startBar, barCount } = rows[at.row]!;
+    const xPercent = ((pos - (startBar - 1)) / barCount) * 100;
+    placed[at.row]!.push({ item, xPercent, barIndex: at.cell });
+  }
+  return placed;
+}
+
 export function buildScoreRows(
   totalBars: number,
   barsPerRow: number,
