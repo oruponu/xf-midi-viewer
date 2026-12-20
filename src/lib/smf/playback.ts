@@ -147,11 +147,7 @@ export function tickToSeconds(tick: number, sequence: PlaybackSequence): number 
     if (durationTicks <= 0) return 0;
     return (Math.min(tick, durationTicks) / durationTicks) * durationSeconds;
   }
-  let segment = tempos[0]!;
-  for (const t of tempos) {
-    if (t.tick <= tick) segment = t;
-    else break;
-  }
+  const segment = segmentAt(tempos, tick);
   const secondsPerTick = segment.bpm > 0 ? 60 / (segment.bpm * ticksPerQuarter) : 0;
   return segment.seconds + (tick - segment.tick) * secondsPerTick;
 }
@@ -233,17 +229,24 @@ function buildTempoSegments(changes: RawTempoChange[], ticksPerQuarter: number):
       ];
 }
 
+function segmentAt<T extends { tick: number }>(segments: readonly T[], tick: number): T {
+  let lo = 0;
+  let hi = segments.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (segments[mid]!.tick <= tick) lo = mid;
+    else hi = mid - 1;
+  }
+  return segments[lo]!;
+}
+
 function tpqnTickToSeconds(
   tick: number,
   ticksPerQuarter: number,
   segments: TempoSegment[],
 ): number {
   if (ticksPerQuarter <= 0 || tick <= 0) return 0;
-  let segment = segments[0]!;
-  for (const candidate of segments) {
-    if (candidate.tick <= tick) segment = candidate;
-    else break;
-  }
+  const segment = segmentAt(segments, tick);
   return (
     segment.seconds +
     ((tick - segment.tick) * segment.microsecondsPerQuarter) / ticksPerQuarter / 1_000_000
