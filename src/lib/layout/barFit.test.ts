@@ -1,8 +1,28 @@
 import { describe, expect, test } from 'bun:test';
-import { MIN_LABEL_SCALE, barDemands, barFits, labelScale } from './barFit.ts';
+import { MIN_LABEL_SCALE, barDemands, barFits, labelScale, sampleLabels } from './barFit.ts';
 import type { BarDemand, LabelDemands } from './barFit.ts';
 
 const demand = (scalable: number, fixed: number): BarDemand => ({ scalable, fixed });
+
+describe('sampleLabels', () => {
+  test('keeps the first label of each text and points every label at its sample', () => {
+    const labels = [
+      { text: 'C', tick: 0 },
+      { text: 'G7', tick: 480 },
+      { text: 'C', tick: 960 },
+      { text: 'Am', tick: 1440 },
+      { text: 'G7', tick: 1920 },
+    ];
+    expect(sampleLabels(labels, (l) => l.text)).toEqual({
+      samples: [labels[0]!, labels[1]!, labels[3]!],
+      sampleOf: [0, 1, 0, 2, 1],
+    });
+  });
+
+  test('returns nothing to measure without labels', () => {
+    expect(sampleLabels([], String)).toEqual({ samples: [], sampleOf: [] });
+  });
+});
 
 describe('barDemands', () => {
   test('returns no demands without labels', () => {

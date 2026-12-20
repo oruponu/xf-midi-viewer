@@ -17,7 +17,30 @@ export interface LabelDemands {
   lyrics: ReadonlyMap<number, BarDemand>;
 }
 
+export interface LabelSamples<T> {
+  samples: T[];
+  // The index into samples for each label.
+  sampleOf: number[];
+}
+
 export const MIN_LABEL_SCALE = 0.7;
+
+// Lets labels with the same text share one measurement.
+export function sampleLabels<T>(
+  labels: readonly T[],
+  textOf: (label: T) => string,
+): LabelSamples<T> {
+  const indexes = new Map<string, number>();
+  const samples: T[] = [];
+  const sampleOf = labels.map((label) => {
+    const text = textOf(label);
+    const known = indexes.get(text);
+    if (known !== undefined) return known;
+    indexes.set(text, samples.length);
+    return samples.push(label) - 1;
+  });
+  return { samples, sampleOf };
+}
 
 export function barDemands(
   labels: readonly MeasuredLabel[],

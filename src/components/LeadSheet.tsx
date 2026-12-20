@@ -1,8 +1,8 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useMediaQuery } from '../hooks/useMediaQuery.ts';
-import { barDemands, barFits, labelScale } from '../lib/layout/barFit.ts';
-import type { LabelDemands, MeasuredLabel } from '../lib/layout/barFit.ts';
+import { barDemands, barFits, labelScale, sampleLabels } from '../lib/layout/barFit.ts';
+import type { BarDemand, LabelDemands, LabelSamples, MeasuredLabel } from '../lib/layout/barFit.ts';
 import { barTempos } from '../lib/layout/barTempos.ts';
 import { PANEL_INSET_CHANGE_EVENT } from '../lib/layout/panelCover.ts';
 import {
@@ -49,6 +49,8 @@ interface LabelFit {
   width: number;
 }
 
+type LabelSize = Omit<MeasuredLabel, 'bar'>;
+
 interface LeadSheetProps {
   chords: ChordMessage[];
   rehearsals: RehearsalMessage[];
@@ -90,6 +92,15 @@ export const LeadSheet = memo(function LeadSheet({
   const barsPerRow = isNarrow ? NARROW_BARS_PER_ROW : BARS_PER_ROW;
   const largeLabels = useMediaQuery(LARGE_LABELS_QUERY);
 
+  const chordSamples = useMemo(
+    () => sampleLabels(chords, (c) => formatChordLabel(c, timing, keyShifts, chordDegrees)),
+    [chords, timing, keyShifts, chordDegrees],
+  );
+  const lyricSamples = useMemo(
+    () => sampleLabels(renderable, (s) => JSON.stringify(s.runs)),
+    [renderable],
+  );
+
   const scoreRef = useRef<HTMLDivElement | null>(null);
   const measureRef = useRef<HTMLDivElement | null>(null);
   const [labelFit, setLabelFit] = useState<LabelFit | null>(null);
@@ -99,7 +110,15 @@ export const LeadSheet = memo(function LeadSheet({
     const layer = measureRef.current;
     if (!score || !layer) return;
     let cancelled = false;
-    let demands = measureDemands(layer);
+    const measure = () => ({
+      chords: measureSamples(layer.querySelector('.score-measure-chords')),
+      lyrics: measureSamples(layer.querySelector('.score-measure-lyrics')),
+    });
+    const demandsOf = (sizes: ReturnType<typeof measure>): LabelDemands => ({
+      chords: layerDemands(sizes.chords, chords, chordSamples, timing, CHORD_PAD, CHORD_GAP),
+      lyrics: layerDemands(sizes.lyrics, renderable, lyricSamples, timing, LYRIC_PAD, LYRIC_GAP),
+    });
+    let demands = demandsOf(measure());
     const update = () => {
       const width = score.clientWidth;
       setLabelFit((prev) =>
@@ -111,14 +130,14 @@ export const LeadSheet = memo(function LeadSheet({
     observer.observe(score);
     void document.fonts.ready.then(() => {
       if (cancelled) return;
-      demands = measureDemands(layer);
+      demands = demandsOf(measure());
       update();
     });
     return () => {
       cancelled = true;
       observer.disconnect();
     };
-  }, [chords, renderable, timing, keyShifts, chordDegrees, totalBars, largeLabels]);
+  }, [chords, renderable, chordSamples, lyricSamples, timing, totalBars, largeLabels]);
 
   const builtRows = useMemo<ScoreRowSpec[]>(() => {
     const sectionStartBars = rehearsals.flatMap((r) => tickToBarBeat(r.tick, timing)?.bar ?? []);
@@ -301,11 +320,10 @@ export const LeadSheet = memo(function LeadSheet({
       </div>
       <div className="score-measure" ref={measureRef} aria-hidden="true">
         <div className="score-measure-chords">
-          {chords.map((c, i) => (
+          {chordSamples.samples.map((c, i) => (
             <ChordLabel
               key={i}
               msg={c}
-              bar={barNumberAt(c.tick, timing)}
               timing={timing}
               keyShifts={keyShifts}
               chordDegrees={chordDegrees}
@@ -313,8 +331,8 @@ export const LeadSheet = memo(function LeadSheet({
           ))}
         </div>
         <div className="score-measure-lyrics">
-          {renderable.map((s, i) => (
-            <LyricLabel key={i} syllable={s} bar={barNumberAt(s.tick, timing)} />
+          {lyricSamples.samples.map((s, i) => (
+            <LyricLabel key={i} syllable={s} />
           ))}
         </div>
       </div>
@@ -512,7 +530,7 @@ function ChordLabel({
   chordDegrees,
 }: {
   msg: ChordMessage;
-  bar: number;
+  bar?: number;
   left?: number;
   timing: SmfTiming;
   keyShifts: readonly KeyShiftChange[];
@@ -536,7 +554,7 @@ function LyricLabel({
   left,
 }: {
   syllable: LyricSyllable;
-  bar: number;
+  bar?: number;
   left?: number;
 }) {
   return (
@@ -650,28 +668,27 @@ function rowScales(fit: LabelFit | null, row: ScoreRowSpec): { chord: number; ly
   };
 }
 
-function measureDemands(layer: HTMLElement): LabelDemands {
-  return {
-    chords: barDemands(
-      measureLabels(layer.querySelector('.score-measure-chords')),
-      CHORD_PAD,
-      CHORD_GAP,
-    ),
-    lyrics: barDemands(
-      measureLabels(layer.querySelector('.score-measure-lyrics')),
-      LYRIC_PAD,
-      LYRIC_GAP,
-    ),
-  };
+function layerDemands<T extends { tick: number }>(
+  sizes: readonly LabelSize[],
+  labels: readonly T[],
+  { sampleOf }: LabelSamples<T>,
+  timing: SmfTiming,
+  pad: number,
+  gap: number,
+): Map<number, BarDemand> {
+  const measured = labels.map((label, i) => ({
+    bar: barNumberAt(label.tick, timing),
+    ...sizes[sampleOf[i]!]!,
+  }));
+  return barDemands(measured, pad, gap);
 }
 
-function measureLabels(layer: Element | null): MeasuredLabel[] {
+function measureSamples(layer: Element | null): LabelSize[] {
   if (!layer) return [];
   return Array.from(layer.children as HTMLCollectionOf<HTMLElement>, (el) => {
     const { left, right } = measureLabel(el, 0);
     const style = getComputedStyle(el);
     return {
-      bar: Number(el.dataset.bar ?? '0'),
       left,
       right,
       fixed: parseFloat(style.paddingLeft) + parseFloat(style.paddingRight),
