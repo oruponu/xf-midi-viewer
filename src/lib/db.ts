@@ -29,9 +29,16 @@ export async function runTransaction<T>(
   try {
     return await new Promise<T>((resolve, reject) => {
       const transaction = db.transaction(stores, mode);
-      const request = operation(transaction);
+      let request: IDBRequest<T>;
+      try {
+        request = operation(transaction);
+      } catch (error) {
+        // A synchronous put error does not roll back requests already queued.
+        transaction.abort();
+        throw error;
+      }
       transaction.oncomplete = () => resolve(request.result);
-      transaction.onerror = () => reject(transaction.error ?? request.error);
+      // A failed earlier request can leave the last one pending until abort.
       transaction.onabort = () =>
         reject(transaction.error ?? new Error('IndexedDB transaction aborted'));
     });
