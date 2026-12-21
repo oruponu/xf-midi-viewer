@@ -5,6 +5,7 @@ import { barDemands, barFits, labelScale, sampleLabels } from '../lib/layout/bar
 import type { BarDemand, LabelDemands, LabelSamples, MeasuredLabel } from '../lib/layout/barFit.ts';
 import { barTempos } from '../lib/layout/barTempos.ts';
 import { PANEL_INSET_CHANGE_EVENT } from '../lib/layout/panelCover.ts';
+import { scoreProgress, trackProgress } from '../lib/layout/scoreProgress.ts';
 import {
   barCellAt,
   buildScoreRows,
@@ -12,7 +13,7 @@ import {
   placeInRows,
   sameScoreRows,
 } from '../lib/layout/scoreRows.ts';
-import type { PlacedInRow, ScoreRowSpec } from '../lib/layout/scoreRows.ts';
+import type { BarCell, PlacedInRow, ScoreRowSpec } from '../lib/layout/scoreRows.ts';
 import { labelSpan, spreadLabels } from '../lib/layout/spread.ts';
 import type { SpreadItem } from '../lib/layout/spread.ts';
 import type { PlaybackScheduler } from '../lib/player/scheduler.ts';
@@ -164,6 +165,44 @@ export const LeadSheet = memo(function LeadSheet({
     };
   }, [chords, rehearsals, renderable, timing, rows]);
 
+  const progress = useMemo(
+    () => ({
+      chords: scoreProgress(placed.chords),
+      lyrics: scoreProgress(placed.syllables, timing.ppq),
+    }),
+    [placed, timing.ppq],
+  );
+
+  const mark = useRef<((tick: number, at: BarCell | null) => void) | null>(null);
+  useLayoutEffect(() => {
+    const container = scoreRef.current;
+    if (!container) return;
+    const chords = markProgress(container, 'score-chord', progress.chords);
+    const lyrics = markProgress(container, 'score-lyric', progress.lyrics);
+    const cells = Array.from(container.children, (row) =>
+      row.querySelectorAll<HTMLElement>('.score-bar-cell'),
+    );
+    let currentCell: HTMLElement | null = null;
+    mark.current = (tick, at) => {
+      const cell = at ? (cells[at.row]?.[at.cell] ?? null) : null;
+      if (cell !== currentCell) {
+        currentCell?.classList.remove('score-bar-cell--current');
+        cell?.classList.add('score-bar-cell--current');
+        currentCell = cell;
+      }
+      chords(tick);
+      lyrics(tick);
+    };
+    const tick = secondsToTick(scheduler.getPosition(), sequence);
+    mark.current(tick, barCellAt(barPositionAt(tick, timing), rows));
+    // Row layout has already resolved the unplayed colors, so the first marking would fade.
+    for (const a of container.getAnimations({ subtree: true })) a.finish();
+    return () => {
+      currentCell?.classList.remove('score-bar-cell--current');
+      mark.current = null;
+    };
+  }, [sequence, scheduler, timing, rows, progress]);
+
   // Whatever moves the labels also changes the rows or the fit.
   useLayoutEffect(() => {
     const score = scoreRef.current;
@@ -213,95 +252,62 @@ export const LeadSheet = memo(function LeadSheet({
   useEffect(() => {
     const container = scoreRef.current;
     if (!container) return;
-    const staffEls = Array.from(
-      container.querySelectorAll<HTMLElement>(':scope > .score-row > .score-staff'),
+    const staffEls = container.querySelectorAll<HTMLElement>(':scope > .score-row > .score-staff');
+    const playheads = container.querySelectorAll<HTMLSpanElement>(
+      ':scope > .score-row > .score-playhead',
     );
-    const playheads = Array.from(
-      container.querySelectorAll<HTMLSpanElement>(':scope > .score-row > .score-playhead'),
-    );
-    const chordEls = Array.from(container.querySelectorAll<HTMLElement>('.score-chord'));
-    const lyricEls = Array.from(container.querySelectorAll<HTMLElement>('.score-lyric'));
-    const chordTicks = chordEls.map((el) => Number(el.dataset.tick ?? '0'));
-    const lyricTicks = lyricEls.map((el) => Number(el.dataset.tick ?? '0'));
-    // Gaps shorter than a quarter note would only make the highlight blink between syllables.
-    const lyricEndTicks = lyricEls.map((el, i) => {
-      const end = el.dataset.endTick === undefined ? Infinity : Number(el.dataset.endTick);
-      const next = lyricTicks[i + 1] ?? Infinity;
-      return next - end < timing.ppq ? Infinity : end;
-    });
-    const barCellEls = staffEls.map((staff) =>
-      Array.from(staff.querySelectorAll<HTMLElement>(':scope > .score-bars > .score-bar-cell')),
-    );
-    let currentCell: HTMLElement | null = null;
     let raf = 0;
     let cancelled = false;
-    let lastPos = NaN;
     let lastTick = NaN;
     let lastActiveRowIdx = -1;
+    let recenter = false;
     let scrolled = false;
     const tick = () => {
       if (cancelled) return;
       const seconds = scheduler.getPosition();
       const tickValue = secondsToTick(seconds, sequence);
-      const pos = barPositionAt(tickValue, timing);
-      if (pos !== lastPos) {
-        lastPos = pos;
-        const at = barCellAt(pos, rows);
-        const activeRowIdx = at?.row ?? -1;
-        for (let idx = 0; idx < rows.length; idx += 1) {
-          const el = playheads[idx];
-          if (!el) continue;
-          if (idx === activeRowIdx) {
-            const startPos = rows[idx]!.startBar - 1;
-            el.style.opacity = '';
-            el.style.left = `${((pos - startPos) / rows[idx]!.barCount) * 100}%`;
-          } else if (el.style.opacity !== '0') {
-            el.style.opacity = '0';
-          }
-        }
-        const cell = at ? (barCellEls[at.row]?.[at.cell] ?? null) : null;
-        if (cell !== currentCell) {
-          currentCell?.classList.remove('score-bar-cell--current');
-          cell?.classList.add('score-bar-cell--current');
-          currentCell = cell;
-        }
-        if (activeRowIdx !== lastActiveRowIdx) {
-          lastActiveRowIdx = activeRowIdx;
-          if (autoScroll) {
-            const activeStaff = staffEls[activeRowIdx];
-            if (activeStaff) {
-              activeStaff.scrollIntoView({
-                block: 'center',
-                behavior: scrolled ? 'smooth' : 'instant',
-              });
-              scrolled = true;
-            }
-          }
-        }
-      }
       if (tickValue !== lastTick) {
-        const initial = Number.isNaN(lastTick);
         lastTick = tickValue;
-        markProgress(chordEls, chordTicks, tickValue, 'score-chord');
-        markProgress(lyricEls, lyricTicks, tickValue, 'score-lyric', lyricEndTicks);
-        // Row layout has already resolved the unplayed colors, so the first marking would fade.
-        if (initial) for (const a of container.getAnimations({ subtree: true })) a.finish();
+        const pos = barPositionAt(tickValue, timing);
+        const at = barCellAt(pos, rows);
+        mark.current?.(tickValue, at);
+        const activeRowIdx = at?.row ?? -1;
+        const head = playheads[activeRowIdx];
+        if (head) {
+          const row = rows[activeRowIdx]!;
+          head.style.left = `${((pos - (row.startBar - 1)) / row.barCount) * 100}%`;
+        }
+        const rowChanged = activeRowIdx !== lastActiveRowIdx;
+        if (rowChanged) {
+          const previous = playheads[lastActiveRowIdx];
+          if (previous) previous.style.opacity = '0';
+          if (head) head.style.opacity = '';
+          lastActiveRowIdx = activeRowIdx;
+        }
+        const activeStaff = staffEls[activeRowIdx];
+        if (autoScroll && activeStaff && (rowChanged || recenter)) {
+          activeStaff.scrollIntoView({
+            block: 'center',
+            behavior: scrolled ? 'smooth' : 'instant',
+          });
+          scrolled = true;
+        }
+        recenter = false;
       }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     const onInsetChange = () => {
-      lastPos = NaN;
-      lastActiveRowIdx = -2;
+      lastTick = NaN;
+      recenter = true;
     };
     window.addEventListener(PANEL_INSET_CHANGE_EVENT, onInsetChange);
     return () => {
       cancelled = true;
       cancelAnimationFrame(raf);
       window.removeEventListener(PANEL_INSET_CHANGE_EVENT, onInsetChange);
-      currentCell?.classList.remove('score-bar-cell--current');
-      markProgress(chordEls, chordTicks, -1, 'score-chord');
-      markProgress(lyricEls, lyricTicks, -1, 'score-lyric');
+      const head = playheads[lastActiveRowIdx];
+      if (head) head.style.opacity = '0';
     };
   }, [sequence, scheduler, rows, timing, autoScroll]);
 
@@ -357,21 +363,16 @@ export const LeadSheet = memo(function LeadSheet({
 });
 
 function markProgress(
-  els: HTMLElement[],
-  ticks: number[],
-  tick: number,
+  container: HTMLElement,
   block: string,
-  endTicks?: number[],
-): void {
-  let current = -1;
-  for (let i = 0; i < ticks.length; i += 1) {
-    if (ticks[i]! <= tick) current = i;
-  }
-  const sounding = current >= 0 && tick < (endTicks?.[current] ?? Infinity);
-  for (let i = 0; i < els.length; i += 1) {
-    els[i]!.classList.toggle(`${block}--passed`, i < current || (i === current && !sounding));
-    els[i]!.classList.toggle(`${block}--current`, i === current && sounding);
-  }
+  progress: ReturnType<typeof scoreProgress>,
+) {
+  const els = container.querySelectorAll<HTMLElement>(`.${block}`);
+  return trackProgress(progress, 0, els.length, (i, passed, current) => {
+    const classes = els[i]!.classList;
+    classes.toggle(`${block}--passed`, passed);
+    classes.toggle(`${block}--current`, current);
+  });
 }
 
 function sameSignatureDisplay(a: TimeSignature, b: TimeSignature): boolean {
@@ -523,7 +524,6 @@ function ChordLabel({
   return (
     <span
       className="score-chord"
-      data-tick={msg.tick}
       data-bar={bar}
       style={left === undefined ? undefined : { left: `${left}%` }}
     >
@@ -544,8 +544,6 @@ function LyricLabel({
   return (
     <span
       className="score-lyric"
-      data-tick={syllable.tick}
-      data-end-tick={syllable.endTick ?? undefined}
       data-bar={bar}
       style={left === undefined ? undefined : { left: `${left}%` }}
     >
