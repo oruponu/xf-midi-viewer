@@ -1,10 +1,12 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
+import { flushSync } from 'react-dom';
 import { useMediaQuery } from '../hooks/useMediaQuery.ts';
 import { barDemands, barFits, labelScale, sampleLabels } from '../lib/layout/barFit.ts';
 import type { BarDemand, LabelDemands, LabelSamples, MeasuredLabel } from '../lib/layout/barFit.ts';
 import { barTempos } from '../lib/layout/barTempos.ts';
 import { PANEL_INSET_CHANGE_EVENT } from '../lib/layout/panelCover.ts';
+import { scoreProgress, trackProgress } from '../lib/layout/scoreProgress.ts';
 import {
   barCellAt,
   buildScoreRows,
@@ -12,7 +14,9 @@ import {
   placeInRows,
   sameScoreRows,
 } from '../lib/layout/scoreRows.ts';
-import type { PlacedInRow, ScoreRowSpec } from '../lib/layout/scoreRows.ts';
+import type { BarCell, PlacedInRow, ScoreRowSpec } from '../lib/layout/scoreRows.ts';
+import { scoreViewport } from '../lib/layout/scoreViewport.ts';
+import type { RowRange } from '../lib/layout/scoreViewport.ts';
 import { labelSpan, spreadLabels } from '../lib/layout/spread.ts';
 import type { SpreadItem } from '../lib/layout/spread.ts';
 import type { PlaybackScheduler } from '../lib/player/scheduler.ts';
@@ -164,18 +168,105 @@ export const LeadSheet = memo(function LeadSheet({
     };
   }, [chords, rehearsals, renderable, timing, rows]);
 
-  // Whatever moves the labels also changes the rows or the fit.
+  const progress = useMemo(
+    () => ({
+      chords: scoreProgress(placed.chords),
+      lyrics: scoreProgress(placed.syllables, timing.ppq),
+    }),
+    [placed, timing.ppq],
+  );
+
+  const [viewport, setViewport] = useState<RowRange>({ start: 0, end: 0 });
+  const updateViewport = useCallback(() => {
+    const boxes = scoreRef.current?.children;
+    if (!boxes) return;
+    const next = scoreViewport(
+      boxes.length,
+      (i) => boxes[i]!.getBoundingClientRect(),
+      // Safari shrinks innerHeight while the page is pinch-zoomed.
+      Math.max(window.innerHeight, document.documentElement.clientHeight),
+    );
+    setViewport((prev) => (prev.start === next.start && prev.end === next.end ? prev : next));
+  }, []);
+  useLayoutEffect(() => {
+    const score = scoreRef.current;
+    if (!score) return;
+    updateViewport();
+    // Rendering before the paint avoids a frame of empty rows after a long jump. During playback,
+    // that would put the render and the paint in one long task, which can delay notes.
+    const update = () => {
+      if (scheduler.getState().isPlaying) updateViewport();
+      else flushSync(updateViewport);
+    };
+    const showAll = () => flushSync(() => setViewport({ start: 0, end: score.children.length }));
+    const observer = new ResizeObserver(update);
+    observer.observe(score);
+    window.addEventListener('scroll', update);
+    window.addEventListener('resize', update);
+    window.addEventListener('beforeprint', showAll);
+    window.addEventListener('afterprint', update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+      window.removeEventListener('beforeprint', showAll);
+      window.removeEventListener('afterprint', update);
+    };
+  }, [placed, scheduler, updateViewport]);
+
+  // Separate from the playhead effect: scrolling must not restart it and re-center the page.
+  // Runs before labelShifts reads layout, or the first colors would fade in.
+  const mark = useRef<((tick: number, at: BarCell | null) => void) | null>(null);
+  useLayoutEffect(() => {
+    const container = scoreRef.current;
+    if (!container) return;
+    const chords = markProgress(container, 'score-chord', progress.chords, viewport.start);
+    const lyrics = markProgress(container, 'score-lyric', progress.lyrics, viewport.start);
+    const cells = rows
+      .slice(viewport.start, viewport.end)
+      .map((_, i) =>
+        container.children[viewport.start + i]!.querySelectorAll<HTMLElement>('.score-bar-cell'),
+      );
+    let currentCell: HTMLElement | null = null;
+    mark.current = (tick, at) => {
+      const cell = at ? (cells[at.row - viewport.start]?.[at.cell] ?? null) : null;
+      if (cell !== currentCell) {
+        currentCell?.classList.remove('score-bar-cell--current');
+        cell?.classList.add('score-bar-cell--current');
+        currentCell = cell;
+      }
+      chords(tick);
+      lyrics(tick);
+    };
+    const tick = secondsToTick(scheduler.getPosition(), sequence);
+    mark.current(tick, barCellAt(barPositionAt(tick, timing), rows));
+    return () => {
+      currentCell?.classList.remove('score-bar-cell--current');
+      mark.current = null;
+    };
+  }, [sequence, scheduler, timing, rows, progress, viewport]);
+
+  const previousLayout = useRef<{ rows: ScoreRowSpec[]; fit: LabelFit; viewport: RowRange } | null>(
+    null,
+  );
   useLayoutEffect(() => {
     const score = scoreRef.current;
     if (!score || labelFit === null) return;
-    const rowEls = score.querySelectorAll<HTMLElement>(':scope > .score-row');
+    const prev = previousLayout.current;
+    const keep = prev?.rows === rows && prev.fit === labelFit ? prev.viewport : null;
+    previousLayout.current = { rows, fit: labelFit, viewport };
     // Every row is read before any is written, or each row would lay the page out again.
-    const shifts = rows.flatMap(({ barCount }, i) => [
-      ...labelShifts(rowEls[i]?.querySelector('.score-chords'), barCount, CHORD_PAD, CHORD_GAP),
-      ...labelShifts(rowEls[i]?.querySelector('.score-lyrics'), barCount, LYRIC_PAD, LYRIC_GAP),
-    ]);
+    const shifts = rows.slice(viewport.start, viewport.end).flatMap(({ barCount }, offset) => {
+      const i = viewport.start + offset;
+      if (keep && i >= keep.start && i < keep.end) return [];
+      const row = score.children[i]!;
+      return [
+        ...labelShifts(row.querySelector('.score-chords'), barCount, CHORD_PAD, CHORD_GAP),
+        ...labelShifts(row.querySelector('.score-lyrics'), barCount, LYRIC_PAD, LYRIC_GAP),
+      ];
+    });
     for (const { el, dx } of shifts) el.style.transform = `translateX(${dx}px)`;
-  }, [rows, labelFit]);
+  }, [rows, labelFit, viewport]);
 
   const barTimeSignatures = useMemo(() => {
     const map = new Map<number, TimeSignature>();
@@ -213,127 +304,69 @@ export const LeadSheet = memo(function LeadSheet({
   useEffect(() => {
     const container = scoreRef.current;
     if (!container) return;
-    const staffEls = Array.from(
-      container.querySelectorAll<HTMLElement>(':scope > .score-row > .score-staff'),
+    const staffEls = container.querySelectorAll<HTMLElement>(':scope > .score-row > .score-staff');
+    const playheads = container.querySelectorAll<HTMLSpanElement>(
+      ':scope > .score-row > .score-playhead',
     );
-    const playheads = Array.from(
-      container.querySelectorAll<HTMLSpanElement>(':scope > .score-row > .score-playhead'),
-    );
-    const chordEls = Array.from(container.querySelectorAll<HTMLElement>('.score-chord'));
-    const lyricEls = Array.from(container.querySelectorAll<HTMLElement>('.score-lyric'));
-    const chordTicks = chordEls.map((el) => Number(el.dataset.tick ?? '0'));
-    const lyricTicks = lyricEls.map((el) => Number(el.dataset.tick ?? '0'));
-    // Gaps shorter than a quarter note would only make the highlight blink between syllables.
-    const lyricEndTicks = lyricEls.map((el, i) => {
-      const end = el.dataset.endTick === undefined ? Infinity : Number(el.dataset.endTick);
-      const next = lyricTicks[i + 1] ?? Infinity;
-      return next - end < timing.ppq ? Infinity : end;
-    });
-    const barCellEls = staffEls.map((staff) =>
-      Array.from(staff.querySelectorAll<HTMLElement>(':scope > .score-bars > .score-bar-cell')),
-    );
-    let currentCell: HTMLElement | null = null;
     let raf = 0;
     let cancelled = false;
-    let lastPos = NaN;
     let lastTick = NaN;
     let lastActiveRowIdx = -1;
+    let recenter = false;
     let scrolled = false;
     const tick = () => {
       if (cancelled) return;
       const seconds = scheduler.getPosition();
       const tickValue = secondsToTick(seconds, sequence);
-      const pos = barPositionAt(tickValue, timing);
-      if (pos !== lastPos) {
-        lastPos = pos;
-        const at = barCellAt(pos, rows);
-        const activeRowIdx = at?.row ?? -1;
-        for (let idx = 0; idx < rows.length; idx += 1) {
-          const el = playheads[idx];
-          if (!el) continue;
-          if (idx === activeRowIdx) {
-            const startPos = rows[idx]!.startBar - 1;
-            el.style.opacity = '';
-            el.style.left = `${((pos - startPos) / rows[idx]!.barCount) * 100}%`;
-          } else if (el.style.opacity !== '0') {
-            el.style.opacity = '0';
-          }
-        }
-        const cell = at ? (barCellEls[at.row]?.[at.cell] ?? null) : null;
-        if (cell !== currentCell) {
-          currentCell?.classList.remove('score-bar-cell--current');
-          cell?.classList.add('score-bar-cell--current');
-          currentCell = cell;
-        }
-        if (activeRowIdx !== lastActiveRowIdx) {
-          lastActiveRowIdx = activeRowIdx;
-          if (autoScroll) {
-            const activeStaff = staffEls[activeRowIdx];
-            if (activeStaff) {
-              activeStaff.scrollIntoView({
-                block: 'center',
-                behavior: scrolled ? 'smooth' : 'instant',
-              });
-              scrolled = true;
-            }
-          }
-        }
-      }
       if (tickValue !== lastTick) {
-        const initial = Number.isNaN(lastTick);
         lastTick = tickValue;
-        markProgress(chordEls, chordTicks, tickValue, 'score-chord');
-        markProgress(lyricEls, lyricTicks, tickValue, 'score-lyric', lyricEndTicks);
-        // Row layout has already resolved the unplayed colors, so the first marking would fade.
-        if (initial) for (const a of container.getAnimations({ subtree: true })) a.finish();
+        const pos = barPositionAt(tickValue, timing);
+        const at = barCellAt(pos, rows);
+        mark.current?.(tickValue, at);
+        const activeRowIdx = at?.row ?? -1;
+        const head = playheads[activeRowIdx];
+        if (head) {
+          const row = rows[activeRowIdx]!;
+          head.style.left = `${((pos - (row.startBar - 1)) / row.barCount) * 100}%`;
+        }
+        const rowChanged = activeRowIdx !== lastActiveRowIdx;
+        if (rowChanged) {
+          const previous = playheads[lastActiveRowIdx];
+          if (previous) previous.style.opacity = '0';
+          if (head) head.style.opacity = '';
+          lastActiveRowIdx = activeRowIdx;
+        }
+        const activeStaff = staffEls[activeRowIdx];
+        if (autoScroll && activeStaff && (rowChanged || recenter)) {
+          activeStaff.scrollIntoView({
+            block: 'center',
+            behavior: scrolled ? 'smooth' : 'instant',
+          });
+          // The scroll event for an instant jump comes only after this frame is painted.
+          if (!scrolled) flushSync(updateViewport);
+          scrolled = true;
+        }
+        recenter = false;
       }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     const onInsetChange = () => {
-      lastPos = NaN;
-      lastActiveRowIdx = -2;
+      lastTick = NaN;
+      recenter = true;
     };
     window.addEventListener(PANEL_INSET_CHANGE_EVENT, onInsetChange);
     return () => {
       cancelled = true;
       cancelAnimationFrame(raf);
       window.removeEventListener(PANEL_INSET_CHANGE_EVENT, onInsetChange);
-      currentCell?.classList.remove('score-bar-cell--current');
-      markProgress(chordEls, chordTicks, -1, 'score-chord');
-      markProgress(lyricEls, lyricTicks, -1, 'score-lyric');
+      const head = playheads[lastActiveRowIdx];
+      if (head) head.style.opacity = '0';
     };
-  }, [sequence, scheduler, rows, timing, autoScroll]);
+  }, [sequence, scheduler, rows, timing, autoScroll, updateViewport]);
 
-  if (totalBars === 0) return null;
-  if (timing.ppq <= 0) return null;
-
-  return (
-    <div className="card lead-sheet">
-      <div className="score" ref={scoreRef}>
-        {rows.map((row, i) => {
-          const scales = rowScales(labelFit, row);
-          return (
-            <ScoreRow
-              key={row.startBar}
-              startBar={row.startBar}
-              barCount={row.barCount}
-              barsPerRow={row.barsPerRow}
-              chordScale={scales.chord}
-              lyricScale={scales.lyric}
-              chords={placed.chords[i]!}
-              rehearsals={placed.rehearsals[i]!}
-              syllables={placed.syllables[i]!}
-              timing={timing}
-              barTimeSignatures={barTimeSignatures}
-              barKeySignatures={barKeySignatures}
-              barTempoBpms={barTempoBpms}
-              keyShifts={keyShifts}
-              chordDegrees={chordDegrees}
-            />
-          );
-        })}
-      </div>
+  const measureLayer = useMemo(
+    () => (
       <div className="score-measure" ref={measureRef} aria-hidden="true">
         <div className="score-measure-chords">
           {chordSamples.samples.map((c, i) => (
@@ -352,26 +385,57 @@ export const LeadSheet = memo(function LeadSheet({
           ))}
         </div>
       </div>
+    ),
+    [chordSamples, timing, keyShifts, chordDegrees, lyricSamples],
+  );
+
+  if (totalBars === 0) return null;
+  if (timing.ppq <= 0) return null;
+
+  return (
+    <div className="card lead-sheet">
+      <div className="score" ref={scoreRef}>
+        {rows.map((row, i) => {
+          const scales = rowScales(labelFit, row);
+          return (
+            <ScoreRow
+              key={row.startBar}
+              visible={i >= viewport.start && i < viewport.end}
+              startBar={row.startBar}
+              barCount={row.barCount}
+              barsPerRow={row.barsPerRow}
+              chordScale={scales.chord}
+              lyricScale={scales.lyric}
+              chords={placed.chords[i]!}
+              rehearsals={placed.rehearsals[i]!}
+              syllables={placed.syllables[i]!}
+              timing={timing}
+              barTimeSignatures={barTimeSignatures}
+              barKeySignatures={barKeySignatures}
+              barTempoBpms={barTempoBpms}
+              keyShifts={keyShifts}
+              chordDegrees={chordDegrees}
+            />
+          );
+        })}
+      </div>
+      {measureLayer}
     </div>
   );
 });
 
 function markProgress(
-  els: HTMLElement[],
-  ticks: number[],
-  tick: number,
+  container: HTMLElement,
   block: string,
-  endTicks?: number[],
-): void {
-  let current = -1;
-  for (let i = 0; i < ticks.length; i += 1) {
-    if (ticks[i]! <= tick) current = i;
-  }
-  const sounding = current >= 0 && tick < (endTicks?.[current] ?? Infinity);
-  for (let i = 0; i < els.length; i += 1) {
-    els[i]!.classList.toggle(`${block}--passed`, i < current || (i === current && !sounding));
-    els[i]!.classList.toggle(`${block}--current`, i === current && sounding);
-  }
+  progress: ReturnType<typeof scoreProgress>,
+  firstRow: number,
+) {
+  const els = container.querySelectorAll<HTMLElement>(`.${block}`);
+  return trackProgress(progress, firstRow, els.length, (i, passed, current) => {
+    const classes = els[i]!.classList;
+    classes.toggle(`${block}--passed`, passed);
+    classes.toggle(`${block}--current`, current);
+  });
 }
 
 function sameSignatureDisplay(a: TimeSignature, b: TimeSignature): boolean {
@@ -383,6 +447,7 @@ function sameKeyDisplay(a: KeySignature, b: KeySignature): boolean {
 }
 
 const ScoreRow = memo(function ScoreRow({
+  visible,
   startBar,
   barCount,
   barsPerRow,
@@ -398,6 +463,7 @@ const ScoreRow = memo(function ScoreRow({
   keyShifts,
   chordDegrees,
 }: {
+  visible: boolean;
   startBar: number;
   barCount: number;
   barsPerRow: number;
@@ -418,86 +484,92 @@ const ScoreRow = memo(function ScoreRow({
     [barCount, startBar],
   );
 
+  // Keep the empty staff and lyric layers at their natural heights for scrollIntoView.
   return (
     <div className="score-row" style={{ width: `${(barCount / barsPerRow) * 100}%` }}>
       <span className="score-playhead" aria-hidden="true" style={{ opacity: 0 }} />
       <div className="score-rehearsals">
-        {rehearsals.map((p, i) => (
-          <span
-            key={i}
-            className={
-              p.xPercent === 0 ? 'score-rehearsal score-rehearsal--start' : 'score-rehearsal'
-            }
-            style={{ left: `${p.xPercent}%` }}
-          >
-            {p.item.letter}
-            {"'".repeat(p.item.variation)}
-          </span>
-        ))}
+        {visible &&
+          rehearsals.map((p, i) => (
+            <span
+              key={i}
+              className={
+                p.xPercent === 0 ? 'score-rehearsal score-rehearsal--start' : 'score-rehearsal'
+              }
+              style={{ left: `${p.xPercent}%` }}
+            >
+              {p.item.letter}
+              {"'".repeat(p.item.variation)}
+            </span>
+          ))}
       </div>
 
       <div className="score-staff">
-        <div className="score-bars">
-          {bars.map((bar) => {
-            const sig = barTimeSignatures.get(bar);
-            const key = barKeySignatures.get(bar);
-            const bpm = barTempoBpms.get(bar);
-            return (
-              <div key={bar} className="score-bar-cell">
-                <div className="score-bar-head">
-                  <span className="score-bar-num">{bar}</span>
-                  {key &&
-                    (() => {
-                      const semitones = keyShiftAt(key.tick, keyShifts);
-                      const shifted =
-                        semitones === 0
-                          ? key.signature
-                          : shiftKeySignature(key.signature, semitones);
-                      const label = formatKeySignature(shifted);
-                      return (
-                        <span className="score-key">
-                          <span className="score-key-label">KEY</span>
-                          <span className="score-key-value">
-                            <AccidentalText text={label} />
+        {visible && (
+          <div className="score-bars">
+            {bars.map((bar) => {
+              const sig = barTimeSignatures.get(bar);
+              const key = barKeySignatures.get(bar);
+              const bpm = barTempoBpms.get(bar);
+              return (
+                <div key={bar} className="score-bar-cell">
+                  <div className="score-bar-head">
+                    <span className="score-bar-num">{bar}</span>
+                    {key &&
+                      (() => {
+                        const semitones = keyShiftAt(key.tick, keyShifts);
+                        const shifted =
+                          semitones === 0
+                            ? key.signature
+                            : shiftKeySignature(key.signature, semitones);
+                        const label = formatKeySignature(shifted);
+                        return (
+                          <span className="score-key">
+                            <span className="score-key-label">KEY</span>
+                            <span className="score-key-value">
+                              <AccidentalText text={label} />
+                            </span>
                           </span>
-                        </span>
-                      );
-                    })()}
-                  {sig && (
-                    <span className="score-timesig">
-                      {sig.numerator}/{sig.denominator}
-                    </span>
-                  )}
-                  {bpm !== undefined && (
-                    <span className="score-tempo">
-                      <span className="score-tempo-note">♩</span>={bpm}
-                    </span>
-                  )}
+                        );
+                      })()}
+                    {sig && (
+                      <span className="score-timesig">
+                        {sig.numerator}/{sig.denominator}
+                      </span>
+                    )}
+                    {bpm !== undefined && (
+                      <span className="score-tempo">
+                        <span className="score-tempo-note">♩</span>={bpm}
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
 
         <div className="score-chords" style={scaleStyle('--score-chord-scale', chordScale)}>
-          {chords.map((p, i) => (
-            <ChordLabel
-              key={i}
-              msg={p.item}
-              bar={p.barIndex}
-              left={p.xPercent}
-              timing={timing}
-              keyShifts={keyShifts}
-              chordDegrees={chordDegrees}
-            />
-          ))}
+          {visible &&
+            chords.map((p, i) => (
+              <ChordLabel
+                key={i}
+                msg={p.item}
+                bar={p.barIndex}
+                left={p.xPercent}
+                timing={timing}
+                keyShifts={keyShifts}
+                chordDegrees={chordDegrees}
+              />
+            ))}
         </div>
 
         {syllables.length > 0 && (
           <div className="score-lyrics" style={scaleStyle('--score-lyric-scale', lyricScale)}>
-            {syllables.map((p, i) => (
-              <LyricLabel key={i} syllable={p.item} bar={p.barIndex} left={p.xPercent} />
-            ))}
+            {visible &&
+              syllables.map((p, i) => (
+                <LyricLabel key={i} syllable={p.item} bar={p.barIndex} left={p.xPercent} />
+              ))}
           </div>
         )}
       </div>
@@ -523,7 +595,6 @@ function ChordLabel({
   return (
     <span
       className="score-chord"
-      data-tick={msg.tick}
       data-bar={bar}
       style={left === undefined ? undefined : { left: `${left}%` }}
     >
@@ -544,8 +615,6 @@ function LyricLabel({
   return (
     <span
       className="score-lyric"
-      data-tick={syllable.tick}
-      data-end-tick={syllable.endTick ?? undefined}
       data-bar={bar}
       style={left === undefined ? undefined : { left: `${left}%` }}
     >

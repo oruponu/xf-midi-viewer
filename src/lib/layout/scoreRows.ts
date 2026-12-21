@@ -15,11 +15,15 @@ export interface BarCell {
 }
 
 export function barCellAt(pos: number, rows: readonly ScoreRowSpec[]): BarCell | null {
-  for (let row = 0; row < rows.length; row += 1) {
-    const startPos = rows[row]!.startBar - 1;
-    if (pos >= startPos && pos < startPos + rows[row]!.barCount) {
-      return { row, cell: Math.floor(pos - startPos) };
-    }
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const row = (lo + hi) >>> 1;
+    const { startBar, barCount } = rows[row]!;
+    const start = startBar - 1;
+    if (pos < start) hi = row;
+    else if (pos < start + barCount) return { row, cell: Math.floor(pos - start) };
+    else lo = row + 1;
   }
   return null;
 }

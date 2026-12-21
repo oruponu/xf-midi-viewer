@@ -219,7 +219,28 @@ describe('barCellAt', () => {
   });
 
   test('returns null outside the rows', () => {
+    expect(barCellAt(0, [])).toBeNull();
+    expect(barCellAt(NaN, four)).toBeNull();
     expect(barCellAt(-0.5, four)).toBeNull();
     expect(barCellAt(8, four)).toBeNull();
+  });
+
+  test('leaves gaps before and between rows empty', () => {
+    const partial = rows(4, [3, 1], [5, 2]);
+    expect(barCellAt(1.5, partial)).toBeNull();
+    expect(barCellAt(2.99, partial)).toEqual({ row: 0, cell: 0 });
+    expect(barCellAt(3, partial)).toBeNull();
+    expect(barCellAt(4, partial)).toEqual({ row: 1, cell: 0 });
+  });
+
+  test('finds every bar across section breaks and uneven splits in a long score', () => {
+    const split = buildScoreRows(512, 4, [11, 125, 509], fitsUpTo({ 4: 2, 128: 1, 510: 1 }));
+    split.forEach(({ startBar, barCount }, row) => {
+      for (let cell = 0; cell < barCount; cell += 1) {
+        const pos = startBar - 1 + cell;
+        expect(barCellAt(pos, split)).toEqual({ row, cell });
+        expect(barCellAt(pos + 0.99, split)).toEqual({ row, cell });
+      }
+    });
   });
 });
