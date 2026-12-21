@@ -351,6 +351,27 @@ describe('createLibraryController', () => {
     const savedHandle = (source: SavedLibrarySource | null) =>
       source?.kind === 'folder' ? source.handle : null;
 
+    test('recovers a stored batch committed during a failed folder switch', async () => {
+      const { deps, store, failNextSave } = switchingLibrary();
+      store.source = { kind: 'stored', name: 'Songs' };
+      store.infos = [];
+      const { writing, release } = blockStoredBatch(deps);
+      const library = start(deps);
+      await library.init();
+      library.actions.importFolder(['a.mid', 'b.mid', 'c.mid'].map(smfFile), 'add');
+      await writing.promise;
+      failNextSave();
+      library.actions.chooseFolder();
+      await flush();
+      release.resolve();
+      await flush();
+
+      expect(library.state.notice?.kind).toBe('switchFailed');
+      expect(library.state.progress).toBeNull();
+      expect(library.songNames).toEqual(['a.mid', 'b.mid', 'c.mid']);
+      expect(library.state.songs).toEqual(store.infos);
+    });
+
     test('keeps the previous folder on screen until the new folder is saved', async () => {
       const { deps, store, blockNextSave } = switchingLibrary();
       const library = start(deps);

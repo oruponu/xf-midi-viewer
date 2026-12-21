@@ -145,6 +145,16 @@ export function createLibraryController(
       failure = { error };
     }
     if (gen !== generation) return null;
+    // A stored batch may have committed while the switch cancelled its screen update.
+    if (failure && source?.kind === 'stored' && saved?.source === source) {
+      try {
+        const infos = await deps.loadSongInfos();
+        if (gen === generation) update({ songs: sortSongs(infos) });
+      } catch (error) {
+        console.error('Failed to reload the song library', error);
+      }
+      if (gen !== generation) return null;
+    }
     switching = false;
     if (failure) {
       console.error('Failed to switch the song library', failure.error);
