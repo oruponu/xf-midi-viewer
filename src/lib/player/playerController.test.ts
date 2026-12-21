@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { ASSET_LOAD_HINT } from '../assetLoadError.ts';
 import type { KeyShiftChange } from '../smf/fixedKey.ts';
 import type { PlaybackSequence } from '../smf/playback.ts';
 import type { BuiltinSynthOutput } from '../synth/builtinOutput.ts';
@@ -906,6 +907,16 @@ describe('PlayerController clock, failures and lifecycle', () => {
     env.synth.setState({ processorFailure: notice });
     env.controller.selectOutput('x');
     expect(env.controller.getState().failure).toBeNull();
+  });
+
+  test('hints at reloading the page when app files are missing', () => {
+    const env = setup();
+    env.synth.ready();
+    env.synth.setState({ error: '内蔵音源を読み込めませんでした。', assetLoadFailed: true });
+    expect(env.controller.getState().failure).toEqual({
+      message: '内蔵音源を読み込めませんでした。',
+      hint: ASSET_LOAD_HINT,
+    });
   });
 
   test('playerError ignores synth failures', () => {

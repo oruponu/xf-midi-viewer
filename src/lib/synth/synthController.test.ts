@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { AssetLoadError } from '../assetLoadError.ts';
+import { ASSET_LOAD_HINT, AssetLoadError } from '../assetLoadError.ts';
 import type { BuiltinSynthOutput } from './builtinOutput.ts';
 import type {
   BuiltinSynthEngine,
@@ -815,6 +815,16 @@ describe('BuiltinSynthController sound bank operations', () => {
     expect(state.savedSoundBank).toBeNull();
     expect(state.soundBank).toEqual(userEntry);
     expect(state.notice).toBe('標準の音源を読み込めませんでした: offline');
+  });
+
+  test('asks to reload the page when resetting to the bundled sound bank cannot fetch it', async () => {
+    const h = setup({ saved: savedBank() });
+    await startLoaded(h);
+    h.failNextFetch(assetError());
+    await h.controller.resetSoundBank();
+    const state = h.controller.getState();
+    expect(state.notice).toBe(`標準の音源を読み込めませんでした。${ASSET_LOAD_HINT}`);
+    expect(state.assetLoadFailed).toBe(false);
   });
 
   test('does not schedule a suspend while busy', async () => {

@@ -1,4 +1,4 @@
-import { AssetLoadError } from '../assetLoadError.ts';
+import { ASSET_LOAD_HINT, AssetLoadError } from '../assetLoadError.ts';
 import type {
   BuiltinSynthEngine,
   BuiltinSynthEngineCallbacks,
@@ -267,7 +267,11 @@ export function createBuiltinSynthController(deps: BuiltinSynthDeps): BuiltinSyn
         await engine.loadSoundBank(await deps.fetchBundledSoundBank(), { bundled: true });
         if (operation.isLive()) update({ soundBank: BUNDLED_SOUND_BANK });
       } catch (e) {
-        messages.push(`標準の音源を読み込めませんでした: ${formatError(e)}`);
+        messages.push(
+          e instanceof AssetLoadError
+            ? `標準の音源を読み込めませんでした。${ASSET_LOAD_HINT}`
+            : `標準の音源を読み込めませんでした: ${formatError(e)}`,
+        );
       }
       if (operation.isLive()) update({ notice: messages.length > 0 ? messages.join(' ') : null });
     } finally {
