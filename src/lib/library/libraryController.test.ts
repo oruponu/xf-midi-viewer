@@ -37,6 +37,10 @@ function fakeLibrary() {
   ]);
   const listed: string[] = [];
   const readGates = new Map<string, ReturnType<typeof deferred>[]>();
+  const putInfos = async (infos: readonly SongInfo[]) => {
+    const names = new Set(infos.map((s) => s.fileName));
+    store.infos = [...store.infos.filter((s) => !names.has(s.fileName)), ...infos];
+  };
   const deps: LibraryDeps = {
     pickFolder: async () => songs,
     hasReadPermission: async () => true,
@@ -56,18 +60,14 @@ function fakeLibrary() {
       store.source = source;
       store.infos = [];
     },
-    putSongInfo: async (info) => {
-      store.infos = [...store.infos.filter((s) => s.fileName !== info.fileName), info];
-    },
     deleteSongs: async (fileNames) => {
       store.infos = store.infos.filter((s) => !fileNames.includes(s.fileName));
     },
     clearSongInfos: async () => {
       store.infos = [];
     },
-    putStoredSong: async (info) => {
-      store.infos = [...store.infos.filter((s) => s.fileName !== info.fileName), info];
-    },
+    putSongInfos: putInfos,
+    putStoredSongs: async (batch) => putInfos(batch.map((s) => s.info)),
     loadStoredSongData: async () => null,
     requestPersistentStorage: () => {},
   };
@@ -202,7 +202,7 @@ describe('createLibraryController', () => {
 
     test('shows saveFailed when a scanned song cannot be saved', async () => {
       const { deps } = fakeLibrary();
-      deps.putSongInfo = async () => {
+      deps.putSongInfos = async () => {
         throw new Error('db');
       };
       const library = start(deps);
@@ -409,7 +409,7 @@ describe('createLibraryController', () => {
     test('shows the last saved stored library when a later save fails', async () => {
       const { deps, picks, blockNextSave, failNextSave } = switchingLibrary();
       let stored = 0;
-      deps.putStoredSong = async () => {
+      deps.putStoredSongs = async () => {
         stored += 1;
       };
       const library = start(deps);
@@ -789,18 +789,18 @@ describe('createLibraryController', () => {
       };
       const puts: string[] = [];
       let failPuts = false;
-      const put = fake.deps.putSongInfo;
-      fake.deps.putSongInfo = async (info) => {
-        puts.push(info.fileName);
+      const put = fake.deps.putSongInfos;
+      fake.deps.putSongInfos = async (infos) => {
+        puts.push(...infos.map((info) => info.fileName));
         if (failPuts) throw new Error('db');
-        await put(info);
+        await put(infos);
       };
       const saveGates: ReturnType<typeof deferred>[] = [];
-      const putStored = fake.deps.putStoredSong;
-      fake.deps.putStoredSong = async (info, data) => {
+      const putStored = fake.deps.putStoredSongs;
+      fake.deps.putStoredSongs = async (batch) => {
         const gate = saveGates.shift();
         if (gate) await gate.promise;
-        await putStored(info, data);
+        await putStored(batch);
       };
       const blockNextStoredSave = () => {
         const gate = deferred();
@@ -1039,16 +1039,18 @@ describe('createLibraryController', () => {
       const puts: SongInfo[] = [];
       const gates = new Map<string, ReturnType<typeof deferred>>();
       let failing = false;
-      const put = fake.deps.putSongInfo;
-      fake.deps.putSongInfo = async (info) => {
-        puts.push(info);
-        const gate = gates.get(info.fileName);
-        if (gate) {
-          gates.delete(info.fileName);
-          await gate.promise;
+      const put = fake.deps.putSongInfos;
+      fake.deps.putSongInfos = async (infos) => {
+        puts.push(...infos);
+        for (const info of infos) {
+          const gate = gates.get(info.fileName);
+          if (gate) {
+            gates.delete(info.fileName);
+            await gate.promise;
+          }
         }
         if (failing) throw new Error('db');
-        await put(info);
+        await put(infos);
       };
       const blockNextPut = (fileName: string) => {
         const gate = deferred();

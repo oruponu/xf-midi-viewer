@@ -1,6 +1,6 @@
 import { createLatestGate } from './latest.ts';
 import { importSongs, scanFolder } from './libraryScan.ts';
-import type { SavedLibrarySource } from './libraryStore.ts';
+import type { SavedLibrarySource, StoredSong } from './libraryStore.ts';
 import { topLevelMidiFiles } from './midiFiles.ts';
 import { isSongInfoOutdated, readSongInfo, sameSongInfo } from './songInfo.ts';
 import type { SongInfo } from './songInfo.ts';
@@ -51,10 +51,10 @@ export interface LibraryDeps {
   loadLibrarySource(): Promise<SavedLibrarySource | null>;
   loadSongInfos(): Promise<SongInfo[]>;
   replaceLibrary(source: SavedLibrarySource): Promise<void>;
-  putSongInfo(info: SongInfo): Promise<void>;
   deleteSongs(fileNames: readonly string[]): Promise<void>;
   clearSongInfos(): Promise<void>;
-  putStoredSong(info: SongInfo, data: ArrayBuffer): Promise<void>;
+  putSongInfos(infos: readonly SongInfo[]): Promise<void>;
+  putStoredSongs(songs: readonly StoredSong[]): Promise<void>;
   loadStoredSongData(fileName: string): Promise<ArrayBuffer | null>;
   requestPersistentStorage(): void;
 }
@@ -219,7 +219,7 @@ export function createLibraryController(
         },
         onAdded: async (info) => {
           await enqueue(async () => {
-            if (!cancelled()) await deps.putSongInfo(info);
+            if (!cancelled()) await deps.putSongInfos([info]);
           });
           if (cancelled()) return;
           done += 1;
@@ -276,7 +276,7 @@ export function createLibraryController(
       try {
         await enqueue(async () => {
           if (stale() || !listed(info.fileName)) return;
-          await deps.putSongInfo(info);
+          await deps.putSongInfos([info]);
           written = true;
         });
       } catch (error) {
@@ -387,7 +387,7 @@ export function createLibraryController(
       known,
       save: (info, data) =>
         enqueue(async () => {
-          if (!cancelled()) await deps.putStoredSong(info, data);
+          if (!cancelled()) await deps.putStoredSongs([{ info, data }]);
         }),
       onAdded: (info) => {
         if (cancelled()) return;
@@ -510,7 +510,7 @@ export function createLibraryController(
     try {
       await enqueue(async () => {
         if (stale() || unchanged()) return;
-        await deps.putSongInfo(info);
+        await deps.putSongInfos([info]);
         written = true;
       });
     } catch (error) {
