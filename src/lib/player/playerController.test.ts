@@ -149,6 +149,7 @@ class FakeSynth implements BuiltinSynthController {
       active: false,
       engine: null,
       error: null,
+      assetLoadFailed: false,
       soundBank: null,
       savedSoundBank: null,
       notice: null,

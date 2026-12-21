@@ -1,5 +1,6 @@
 import { WorkletSynthesizer } from 'spessasynth_lib';
 import processorUrl from 'spessasynth_lib/dist/spessasynth_processor.min.js?url';
+import { loadAsset } from '../assetLoadError.ts';
 import {
   BuiltinSynthOutput,
   waitForClockStart,
@@ -59,7 +60,7 @@ export async function createBuiltinSynthEngine({
 }: BuiltinSynthEngineCallbacks): Promise<BuiltinSynthEngine> {
   const context = new AudioContext({ latencyHint: 'interactive' });
   try {
-    await context.audioWorklet.addModule(processorUrl);
+    await loadAsset(() => context.audioWorklet.addModule(processorUrl));
   } catch (error) {
     void context.close();
     throw error;

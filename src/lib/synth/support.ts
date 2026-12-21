@@ -1,4 +1,5 @@
 import bundledSoundBankUrl from '../../generated/GeneralUser-GS-XG.sf3?url';
+import { loadAsset } from '../assetLoadError.ts';
 
 export const BUNDLED_SOUND_BANK_URL = bundledSoundBankUrl;
 
@@ -17,8 +18,12 @@ export function builtinSynthUnsupportedReason(): string {
     : 'このブラウザは内蔵音源に対応していません';
 }
 
-export async function fetchBundledSoundBank(): Promise<ArrayBuffer> {
-  const response = await fetch(BUNDLED_SOUND_BANK_URL);
-  if (!response.ok) throw new Error(`標準の音源を取得できませんでした (HTTP ${response.status})`);
-  return response.arrayBuffer();
+export function fetchBundledSoundBank(): Promise<ArrayBuffer> {
+  return loadAsset(async () => {
+    const response = await fetch(BUNDLED_SOUND_BANK_URL);
+    if (!response.ok) {
+      throw new Error(`標準の音源を取得できませんでした (HTTP ${response.status})`);
+    }
+    return response.arrayBuffer();
+  });
 }

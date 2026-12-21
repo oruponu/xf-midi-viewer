@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { AssetLoadError } from '../assetLoadError.ts';
 import type { BuiltinSynthOutput } from './builtinOutput.ts';
 import type {
   BuiltinSynthEngine,
@@ -204,6 +205,7 @@ async function start(h: Harness): Promise<FakeEngine> {
 
 const savedBank = (): StoredSoundBank => ({ name: 'mine.sf2', data: new ArrayBuffer(4) });
 const userEntry = { name: 'mine.sf2', bundled: false };
+const assetError = () => new AssetLoadError('Failed to load an app file');
 
 describe('BuiltinSynthController loading', () => {
   test('does not load before attach or while inactive', () => {
@@ -302,6 +304,7 @@ describe('BuiltinSynthController loading', () => {
     await flush();
     const state = h.controller.getState();
     expect(state.error).toBe('内蔵音源を準備できませんでした: no worklet');
+    expect(state.assetLoadFailed).toBe(false);
     expect(state.processorFailure).toBeNull();
     expect(builtinSynthStatus(state)).toBe('error');
   });
@@ -314,6 +317,50 @@ describe('BuiltinSynthController loading', () => {
     const state = h.controller.getState();
     expect(state.engine).toBeNull();
     expect(state.error).toBe('内蔵音源を準備できませんでした: offline');
+  });
+
+  test('asks to reload the page when the engine files cannot be loaded', async () => {
+    const h = setup();
+    h.controller.attach();
+    h.controller.setActive(true);
+    h.creates[0]!.reject(assetError());
+    await flush();
+    const state = h.controller.getState();
+    expect(state.error).toBe('内蔵音源を読み込めませんでした。');
+    expect(state.assetLoadFailed).toBe(true);
+  });
+
+  test('asks to reload the page when the bundled sound bank cannot be fetched', async () => {
+    const h = setup();
+    h.failNextFetch(assetError());
+    const engine = await start(h);
+    expect(engine.destroyed).toBe(true);
+    const state = h.controller.getState();
+    expect(state.error).toBe('内蔵音源を読み込めませんでした。');
+    expect(state.assetLoadFailed).toBe(true);
+  });
+
+  test('asks to reload the page when the fallback sound bank cannot be fetched', async () => {
+    const h = setup({ saved: savedBank() });
+    const engine = await start(h);
+    engine.loads[0]!.result.reject(assetError());
+    await flush();
+    const state = h.controller.getState();
+    expect(state.error).toBe('内蔵音源を読み込めませんでした。');
+    expect(state.assetLoadFailed).toBe(true);
+  });
+
+  test('clears the asset failure once a retry succeeds', async () => {
+    const h = setup();
+    h.controller.attach();
+    h.controller.setActive(true);
+    h.creates[0]!.reject(assetError());
+    await flush();
+    h.controller.retry();
+    await ready(h);
+    const state = h.controller.getState();
+    expect(state.assetLoadFailed).toBe(false);
+    expect(state.error).toBeNull();
   });
 
   test('cancels loading when deactivated before the engine arrives', async () => {
