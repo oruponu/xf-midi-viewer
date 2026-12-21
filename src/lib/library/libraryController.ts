@@ -104,9 +104,13 @@ export function createLibraryController(
     noticeCount += 1;
     update({ notice: { id: noticeCount, kind, fileNames } });
   };
-  const addSong = (info: SongInfo) => update({ songs: insertSong(state.songs, info) });
+  const addSongs = (infos: readonly SongInfo[], done: number, total: number) => {
+    update({ songs: infos.reduce(insertSong, state.songs), progress: { done, total } });
+  };
   const replaceSong = (info: SongInfo) => {
-    if (state.songs.some((s) => s.fileName === info.fileName)) addSong(info);
+    if (state.songs.some((s) => s.fileName === info.fileName)) {
+      update({ songs: insertSong(state.songs, info) });
+    }
   };
   const removeSongs = (fileNames: readonly string[]) => {
     const removed = new Set(fileNames);
@@ -217,14 +221,13 @@ export function createLibraryController(
           });
           if (!cancelled()) removeSongs(removed);
         },
-        onAdded: async (info) => {
-          await enqueue(async () => {
-            if (!cancelled()) await deps.putSongInfos([info]);
-          });
-          if (cancelled()) return;
-          done += 1;
-          addSong(info);
-          update({ progress: { done, total } });
+        save: (infos) =>
+          enqueue(async () => {
+            if (!cancelled()) await deps.putSongInfos(infos);
+          }),
+        onAdded: (infos) => {
+          done += infos.length;
+          addSongs(infos, done, total);
         },
         isCancelled: cancelled,
       });
@@ -391,15 +394,17 @@ export function createLibraryController(
     const result = await importSongs({
       files: midiFiles,
       known,
-      save: (info, data) =>
+      save: (songs) =>
         enqueue(async () => {
-          if (!cancelled()) await deps.putStoredSongs([{ info, data }]);
+          if (!cancelled()) await deps.putStoredSongs(songs);
         }),
-      onAdded: (info) => {
-        if (cancelled()) return;
-        done += 1;
-        addSong(info);
-        update({ progress: { done, total } });
+      onAdded: (songs) => {
+        done += songs.length;
+        addSongs(
+          songs.map((s) => s.info),
+          done,
+          total,
+        );
       },
       isCancelled: cancelled,
     });

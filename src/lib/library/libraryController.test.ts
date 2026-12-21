@@ -79,6 +79,20 @@ function fakeLibrary() {
   return { deps, store, folders, listed, blockNextRead };
 }
 
+function blockStoredBatch(deps: LibraryDeps) {
+  const writing = deferred();
+  const release = deferred();
+  const put = deps.putStoredSongs;
+  deps.putStoredSongs = async (batch) => {
+    if (batch.length > 1) {
+      writing.resolve();
+      await release.promise;
+    }
+    await put(batch);
+  };
+  return { writing, release };
+}
+
 function blockedFile(name: string) {
   const reading = deferred();
   const release = deferred();
@@ -709,6 +723,29 @@ describe('createLibraryController', () => {
     });
   });
 
+  test('publishes sorted songs together with progress only after each commit', async () => {
+    const { deps } = fakeLibrary();
+    const { writing, release } = blockStoredBatch(deps);
+    const finished = deferred();
+    const progress: [number, string[]][] = [];
+    const library = createLibraryController((state) => {
+      if (state.progress) {
+        progress.push([state.progress.done, state.songs.map((s) => s.fileName)]);
+      } else if (progress.length) {
+        finished.resolve();
+      }
+    }, deps);
+    library.actions.importFolder(['c.mid', 'b.mid', 'a.mid'].map(smfFile), 'replace');
+    await writing.promise;
+    expect(progress).toEqual([
+      [0, []],
+      [1, ['c.mid']],
+    ]);
+    release.resolve();
+    await finished.promise;
+    expect(progress.slice(2)).toEqual([[3, ['a.mid', 'b.mid', 'c.mid']]]);
+  });
+
   test('checks a second Add against songs the first import has not saved yet', async () => {
     const { deps, store } = fakeLibrary();
     store.source = { kind: 'stored', name: 'Songs' };
@@ -729,6 +766,34 @@ describe('createLibraryController', () => {
     });
     expect(store.infos.map((s) => s.size)).toEqual([26, 26, 26]);
     expect(library.songNames).toEqual(['a.mid', 'b.mid', 'c.mid']);
+  });
+
+  test('cancels a buffered batch and a queued Add when replacing the library', async () => {
+    const { deps, store } = fakeLibrary();
+    store.source = { kind: 'stored', name: 'Songs' };
+    store.infos = [];
+    const library = start(deps);
+    await library.init();
+    const { file, reading, release } = blockedFile('c.mid');
+    const writes: string[] = [];
+    const put = deps.putStoredSongs;
+    deps.putStoredSongs = async (batch) => {
+      writes.push(...batch.map((s) => s.info.fileName));
+      await put(batch);
+    };
+    library.actions.importFolder([smfFile('a.mid'), smfFile('b.mid'), file], 'add');
+    await reading.promise;
+    library.actions.importFolder([smfFile('queued.mid')], 'add');
+    library.actions.importFolder([smfFile('new.mid')], 'replace');
+    await flush();
+    expect(library.songNames).toEqual(['new.mid']);
+    release.resolve();
+    await flush();
+
+    expect(writes).toEqual(['a.mid', 'new.mid']);
+    expect(library.state.songs).toEqual(store.infos);
+    expect(library.state.notice).toBeNull();
+    expect(library.state.progress).toBeNull();
   });
 
   describe('duplicate names on add', () => {
