@@ -12,8 +12,8 @@ import {
   loadLibrarySource,
   loadSongInfos,
   loadStoredSongData,
-  putSongInfo,
-  putStoredSong,
+  putSongInfos,
+  putStoredSongs,
   replaceLibrary,
 } from './libraryStore.ts';
 
@@ -26,10 +26,10 @@ export const defaultLibraryDeps: LibraryDeps = {
   loadLibrarySource,
   loadSongInfos,
   replaceLibrary,
-  putSongInfo,
   deleteSongs,
   clearSongInfos,
-  putStoredSong,
+  putSongInfos,
+  putStoredSongs,
   loadStoredSongData,
   requestPersistentStorage: () => {
     void navigator.storage?.persist?.().catch(() => {});

@@ -4,6 +4,11 @@ import type { SongInfo } from './songInfo.ts';
 export type SavedLibrarySource =
   { kind: 'folder'; handle: FileSystemDirectoryHandle } | { kind: 'stored'; name: string };
 
+export interface StoredSong {
+  info: SongInfo;
+  data: ArrayBuffer;
+}
+
 const SOURCE_KEY = 'source';
 
 export async function loadLibrarySource(): Promise<SavedLibrarySource | null> {
@@ -28,8 +33,14 @@ export async function replaceLibrary(source: SavedLibrarySource): Promise<void> 
   });
 }
 
-export async function putSongInfo(info: SongInfo): Promise<void> {
-  await runTransaction('songInfo', 'readwrite', (tx) => tx.objectStore('songInfo').put(info));
+export async function putSongInfos(infos: readonly SongInfo[]): Promise<void> {
+  if (infos.length === 0) return;
+  await runTransaction('songInfo', 'readwrite', (tx) => {
+    const store = tx.objectStore('songInfo');
+    let last: IDBRequest<IDBValidKey> | undefined;
+    for (const info of infos) last = store.put(info);
+    return last!;
+  });
 }
 
 export async function deleteSongs(fileNames: readonly string[]): Promise<void> {
@@ -48,10 +59,17 @@ export async function clearSongInfos(): Promise<void> {
   await runTransaction('songInfo', 'readwrite', (tx) => tx.objectStore('songInfo').clear());
 }
 
-export async function putStoredSong(info: SongInfo, data: ArrayBuffer): Promise<void> {
+export async function putStoredSongs(songs: readonly StoredSong[]): Promise<void> {
+  if (songs.length === 0) return;
   await runTransaction(['songInfo', 'songData'], 'readwrite', (tx) => {
-    tx.objectStore('songData').put(data, info.fileName);
-    return tx.objectStore('songInfo').put(info);
+    const bytes = tx.objectStore('songData');
+    const infos = tx.objectStore('songInfo');
+    let last: IDBRequest<IDBValidKey> | undefined;
+    for (const { info, data } of songs) {
+      bytes.put(data, info.fileName);
+      last = infos.put(info);
+    }
+    return last!;
   });
 }
 

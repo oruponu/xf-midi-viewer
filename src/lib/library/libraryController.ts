@@ -1,6 +1,6 @@
 import { createLatestGate } from './latest.ts';
 import { importSongs, scanFolder } from './libraryScan.ts';
-import type { SavedLibrarySource } from './libraryStore.ts';
+import type { SavedLibrarySource, StoredSong } from './libraryStore.ts';
 import { topLevelMidiFiles } from './midiFiles.ts';
 import { isSongInfoOutdated, readSongInfo, sameSongInfo } from './songInfo.ts';
 import type { SongInfo } from './songInfo.ts';
@@ -51,10 +51,10 @@ export interface LibraryDeps {
   loadLibrarySource(): Promise<SavedLibrarySource | null>;
   loadSongInfos(): Promise<SongInfo[]>;
   replaceLibrary(source: SavedLibrarySource): Promise<void>;
-  putSongInfo(info: SongInfo): Promise<void>;
   deleteSongs(fileNames: readonly string[]): Promise<void>;
   clearSongInfos(): Promise<void>;
-  putStoredSong(info: SongInfo, data: ArrayBuffer): Promise<void>;
+  putSongInfos(infos: readonly SongInfo[]): Promise<void>;
+  putStoredSongs(songs: readonly StoredSong[]): Promise<void>;
   loadStoredSongData(fileName: string): Promise<ArrayBuffer | null>;
   requestPersistentStorage(): void;
 }
@@ -104,9 +104,13 @@ export function createLibraryController(
     noticeCount += 1;
     update({ notice: { id: noticeCount, kind, fileNames } });
   };
-  const addSong = (info: SongInfo) => update({ songs: insertSong(state.songs, info) });
+  const addSongs = (infos: readonly SongInfo[], done: number, total: number) => {
+    update({ songs: infos.reduce(insertSong, state.songs), progress: { done, total } });
+  };
   const replaceSong = (info: SongInfo) => {
-    if (state.songs.some((s) => s.fileName === info.fileName)) addSong(info);
+    if (state.songs.some((s) => s.fileName === info.fileName)) {
+      update({ songs: insertSong(state.songs, info) });
+    }
   };
   const removeSongs = (fileNames: readonly string[]) => {
     const removed = new Set(fileNames);
@@ -141,6 +145,16 @@ export function createLibraryController(
       failure = { error };
     }
     if (gen !== generation) return null;
+    // A stored batch may have committed while the switch cancelled its screen update.
+    if (failure && source?.kind === 'stored' && saved?.source === source) {
+      try {
+        const infos = await deps.loadSongInfos();
+        if (gen === generation) update({ songs: sortSongs(infos) });
+      } catch (error) {
+        console.error('Failed to reload the song library', error);
+      }
+      if (gen !== generation) return null;
+    }
     switching = false;
     if (failure) {
       console.error('Failed to switch the song library', failure.error);
@@ -217,14 +231,13 @@ export function createLibraryController(
           });
           if (!cancelled()) removeSongs(removed);
         },
-        onAdded: async (info) => {
-          await enqueue(async () => {
-            if (!cancelled()) await deps.putSongInfo(info);
-          });
-          if (cancelled()) return;
-          done += 1;
-          addSong(info);
-          update({ progress: { done, total } });
+        save: (infos) =>
+          enqueue(async () => {
+            if (!cancelled()) await deps.putSongInfos(infos);
+          }),
+        onAdded: (infos) => {
+          done += infos.length;
+          addSongs(infos, done, total);
         },
         isCancelled: cancelled,
       });
@@ -276,7 +289,7 @@ export function createLibraryController(
       try {
         await enqueue(async () => {
           if (stale() || !listed(info.fileName)) return;
-          await deps.putSongInfo(info);
+          await deps.putSongInfos([info]);
           written = true;
         });
       } catch (error) {
@@ -375,7 +388,13 @@ export function createLibraryController(
       mode === 'replace' || switching || source?.kind !== 'stored'
         ? await replaceSource({ kind: 'stored', name: folder || UNNAMED_FOLDER })
         : generation;
-    if (gen === null) return;
+    if (gen === null || gen !== generation) return;
+    // An Add must check duplicates against the preceding import's committed songs.
+    const previous = scan ?? Promise.resolve();
+    await trackScan(previous.then(() => runImport(midiFiles, gen)));
+  };
+
+  const runImport = async (midiFiles: readonly File[], gen: number) => {
     const cancelled = () => gen !== generation;
     if (cancelled()) return;
     const known = new Map(state.songs.map((s) => [s.fileName, s.size]));
@@ -385,15 +404,17 @@ export function createLibraryController(
     const result = await importSongs({
       files: midiFiles,
       known,
-      save: (info, data) =>
+      save: (songs) =>
         enqueue(async () => {
-          if (!cancelled()) await deps.putStoredSong(info, data);
+          if (!cancelled()) await deps.putStoredSongs(songs);
         }),
-      onAdded: (info) => {
-        if (cancelled()) return;
-        done += 1;
-        addSong(info);
-        update({ progress: { done, total } });
+      onAdded: (songs) => {
+        done += songs.length;
+        addSongs(
+          songs.map((s) => s.info),
+          done,
+          total,
+        );
       },
       isCancelled: cancelled,
     });
@@ -510,7 +531,7 @@ export function createLibraryController(
     try {
       await enqueue(async () => {
         if (stale() || unchanged()) return;
-        await deps.putSongInfo(info);
+        await deps.putSongInfos([info]);
         written = true;
       });
     } catch (error) {

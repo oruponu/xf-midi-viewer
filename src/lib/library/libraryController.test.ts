@@ -37,6 +37,10 @@ function fakeLibrary() {
   ]);
   const listed: string[] = [];
   const readGates = new Map<string, ReturnType<typeof deferred>[]>();
+  const putInfos = async (infos: readonly SongInfo[]) => {
+    const names = new Set(infos.map((s) => s.fileName));
+    store.infos = [...store.infos.filter((s) => !names.has(s.fileName)), ...infos];
+  };
   const deps: LibraryDeps = {
     pickFolder: async () => songs,
     hasReadPermission: async () => true,
@@ -56,18 +60,14 @@ function fakeLibrary() {
       store.source = source;
       store.infos = [];
     },
-    putSongInfo: async (info) => {
-      store.infos = [...store.infos.filter((s) => s.fileName !== info.fileName), info];
-    },
     deleteSongs: async (fileNames) => {
       store.infos = store.infos.filter((s) => !fileNames.includes(s.fileName));
     },
     clearSongInfos: async () => {
       store.infos = [];
     },
-    putStoredSong: async (info) => {
-      store.infos = [...store.infos.filter((s) => s.fileName !== info.fileName), info];
-    },
+    putSongInfos: putInfos,
+    putStoredSongs: async (batch) => putInfos(batch.map((s) => s.info)),
     loadStoredSongData: async () => null,
     requestPersistentStorage: () => {},
   };
@@ -77,6 +77,32 @@ function fakeLibrary() {
     return gate;
   };
   return { deps, store, folders, listed, blockNextRead };
+}
+
+function blockStoredBatch(deps: LibraryDeps) {
+  const writing = deferred();
+  const release = deferred();
+  const put = deps.putStoredSongs;
+  deps.putStoredSongs = async (batch) => {
+    if (batch.length > 1) {
+      writing.resolve();
+      await release.promise;
+    }
+    await put(batch);
+  };
+  return { writing, release };
+}
+
+function blockedFile(name: string) {
+  const reading = deferred();
+  const release = deferred();
+  const file = smfFile(name);
+  file.arrayBuffer = async () => {
+    reading.resolve();
+    await release.promise;
+    return smfFile(name).arrayBuffer();
+  };
+  return { file, reading, release };
 }
 
 const other = { name: 'Other' } as FileSystemDirectoryHandle;
@@ -202,7 +228,7 @@ describe('createLibraryController', () => {
 
     test('shows saveFailed when a scanned song cannot be saved', async () => {
       const { deps } = fakeLibrary();
-      deps.putSongInfo = async () => {
+      deps.putSongInfos = async () => {
         throw new Error('db');
       };
       const library = start(deps);
@@ -325,6 +351,27 @@ describe('createLibraryController', () => {
     const savedHandle = (source: SavedLibrarySource | null) =>
       source?.kind === 'folder' ? source.handle : null;
 
+    test('recovers a stored batch committed during a failed folder switch', async () => {
+      const { deps, store, failNextSave } = switchingLibrary();
+      store.source = { kind: 'stored', name: 'Songs' };
+      store.infos = [];
+      const { writing, release } = blockStoredBatch(deps);
+      const library = start(deps);
+      await library.init();
+      library.actions.importFolder(['a.mid', 'b.mid', 'c.mid'].map(smfFile), 'add');
+      await writing.promise;
+      failNextSave();
+      library.actions.chooseFolder();
+      await flush();
+      release.resolve();
+      await flush();
+
+      expect(library.state.notice?.kind).toBe('switchFailed');
+      expect(library.state.progress).toBeNull();
+      expect(library.songNames).toEqual(['a.mid', 'b.mid', 'c.mid']);
+      expect(library.state.songs).toEqual(store.infos);
+    });
+
     test('keeps the previous folder on screen until the new folder is saved', async () => {
       const { deps, store, blockNextSave } = switchingLibrary();
       const library = start(deps);
@@ -409,7 +456,7 @@ describe('createLibraryController', () => {
     test('shows the last saved stored library when a later save fails', async () => {
       const { deps, picks, blockNextSave, failNextSave } = switchingLibrary();
       let stored = 0;
-      deps.putStoredSong = async () => {
+      deps.putStoredSongs = async () => {
         stored += 1;
       };
       const library = start(deps);
@@ -697,6 +744,79 @@ describe('createLibraryController', () => {
     });
   });
 
+  test('publishes sorted songs together with progress only after each commit', async () => {
+    const { deps } = fakeLibrary();
+    const { writing, release } = blockStoredBatch(deps);
+    const finished = deferred();
+    const progress: [number, string[]][] = [];
+    const library = createLibraryController((state) => {
+      if (state.progress) {
+        progress.push([state.progress.done, state.songs.map((s) => s.fileName)]);
+      } else if (progress.length) {
+        finished.resolve();
+      }
+    }, deps);
+    library.actions.importFolder(['c.mid', 'b.mid', 'a.mid'].map(smfFile), 'replace');
+    await writing.promise;
+    expect(progress).toEqual([
+      [0, []],
+      [1, ['c.mid']],
+    ]);
+    release.resolve();
+    await finished.promise;
+    expect(progress.slice(2)).toEqual([[3, ['a.mid', 'b.mid', 'c.mid']]]);
+  });
+
+  test('checks a second Add against songs the first import has not saved yet', async () => {
+    const { deps, store } = fakeLibrary();
+    store.source = { kind: 'stored', name: 'Songs' };
+    store.infos = [];
+    const library = start(deps);
+    await library.init();
+    const { file, reading, release } = blockedFile('c.mid');
+    library.actions.importFolder([smfFile('a.mid'), smfFile('b.mid'), file], 'add');
+    await reading.promise;
+    const others = ['b.mid', 'c.mid'].map((name) => new File(['other'], name));
+    library.actions.importFolder(others, 'add');
+    release.resolve();
+    await flush();
+
+    expect(library.state.notice).toMatchObject({
+      kind: 'duplicateSkipped',
+      fileNames: ['b.mid', 'c.mid'],
+    });
+    expect(store.infos.map((s) => s.size)).toEqual([26, 26, 26]);
+    expect(library.songNames).toEqual(['a.mid', 'b.mid', 'c.mid']);
+  });
+
+  test('cancels a buffered batch and a queued Add when replacing the library', async () => {
+    const { deps, store } = fakeLibrary();
+    store.source = { kind: 'stored', name: 'Songs' };
+    store.infos = [];
+    const library = start(deps);
+    await library.init();
+    const { file, reading, release } = blockedFile('c.mid');
+    const writes: string[] = [];
+    const put = deps.putStoredSongs;
+    deps.putStoredSongs = async (batch) => {
+      writes.push(...batch.map((s) => s.info.fileName));
+      await put(batch);
+    };
+    library.actions.importFolder([smfFile('a.mid'), smfFile('b.mid'), file], 'add');
+    await reading.promise;
+    library.actions.importFolder([smfFile('queued.mid')], 'add');
+    library.actions.importFolder([smfFile('new.mid')], 'replace');
+    await flush();
+    expect(library.songNames).toEqual(['new.mid']);
+    release.resolve();
+    await flush();
+
+    expect(writes).toEqual(['a.mid', 'new.mid']);
+    expect(library.state.songs).toEqual(store.infos);
+    expect(library.state.notice).toBeNull();
+    expect(library.state.progress).toBeNull();
+  });
+
   describe('duplicate names on add', () => {
     function storedLibrary(size: number) {
       const fake = fakeLibrary();
@@ -789,18 +909,18 @@ describe('createLibraryController', () => {
       };
       const puts: string[] = [];
       let failPuts = false;
-      const put = fake.deps.putSongInfo;
-      fake.deps.putSongInfo = async (info) => {
-        puts.push(info.fileName);
+      const put = fake.deps.putSongInfos;
+      fake.deps.putSongInfos = async (infos) => {
+        puts.push(...infos.map((info) => info.fileName));
         if (failPuts) throw new Error('db');
-        await put(info);
+        await put(infos);
       };
       const saveGates: ReturnType<typeof deferred>[] = [];
-      const putStored = fake.deps.putStoredSong;
-      fake.deps.putStoredSong = async (info, data) => {
+      const putStored = fake.deps.putStoredSongs;
+      fake.deps.putStoredSongs = async (batch) => {
         const gate = saveGates.shift();
         if (gate) await gate.promise;
-        await putStored(info, data);
+        await putStored(batch);
       };
       const blockNextStoredSave = () => {
         const gate = deferred();
@@ -1039,16 +1159,18 @@ describe('createLibraryController', () => {
       const puts: SongInfo[] = [];
       const gates = new Map<string, ReturnType<typeof deferred>>();
       let failing = false;
-      const put = fake.deps.putSongInfo;
-      fake.deps.putSongInfo = async (info) => {
-        puts.push(info);
-        const gate = gates.get(info.fileName);
-        if (gate) {
-          gates.delete(info.fileName);
-          await gate.promise;
+      const put = fake.deps.putSongInfos;
+      fake.deps.putSongInfos = async (infos) => {
+        puts.push(...infos);
+        for (const info of infos) {
+          const gate = gates.get(info.fileName);
+          if (gate) {
+            gates.delete(info.fileName);
+            await gate.promise;
+          }
         }
         if (failing) throw new Error('db');
-        await put(info);
+        await put(infos);
       };
       const blockNextPut = (fileName: string) => {
         const gate = deferred();
