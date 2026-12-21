@@ -375,7 +375,13 @@ export function createLibraryController(
       mode === 'replace' || switching || source?.kind !== 'stored'
         ? await replaceSource({ kind: 'stored', name: folder || UNNAMED_FOLDER })
         : generation;
-    if (gen === null) return;
+    if (gen === null || gen !== generation) return;
+    // An Add must check duplicates against the preceding import's committed songs.
+    const previous = scan ?? Promise.resolve();
+    await trackScan(previous.then(() => runImport(midiFiles, gen)));
+  };
+
+  const runImport = async (midiFiles: readonly File[], gen: number) => {
     const cancelled = () => gen !== generation;
     if (cancelled()) return;
     const known = new Map(state.songs.map((s) => [s.fileName, s.size]));

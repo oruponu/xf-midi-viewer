@@ -79,6 +79,18 @@ function fakeLibrary() {
   return { deps, store, folders, listed, blockNextRead };
 }
 
+function blockedFile(name: string) {
+  const reading = deferred();
+  const release = deferred();
+  const file = smfFile(name);
+  file.arrayBuffer = async () => {
+    reading.resolve();
+    await release.promise;
+    return smfFile(name).arrayBuffer();
+  };
+  return { file, reading, release };
+}
+
 const other = { name: 'Other' } as FileSystemDirectoryHandle;
 const third = { name: 'Third' } as FileSystemDirectoryHandle;
 
@@ -695,6 +707,28 @@ describe('createLibraryController', () => {
       expect(library.state.status).toBe('empty');
       expect(library.state.notice?.kind).toBe('switchFailed');
     });
+  });
+
+  test('checks a second Add against songs the first import has not saved yet', async () => {
+    const { deps, store } = fakeLibrary();
+    store.source = { kind: 'stored', name: 'Songs' };
+    store.infos = [];
+    const library = start(deps);
+    await library.init();
+    const { file, reading, release } = blockedFile('c.mid');
+    library.actions.importFolder([smfFile('a.mid'), smfFile('b.mid'), file], 'add');
+    await reading.promise;
+    const others = ['b.mid', 'c.mid'].map((name) => new File(['other'], name));
+    library.actions.importFolder(others, 'add');
+    release.resolve();
+    await flush();
+
+    expect(library.state.notice).toMatchObject({
+      kind: 'duplicateSkipped',
+      fileNames: ['b.mid', 'c.mid'],
+    });
+    expect(store.infos.map((s) => s.size)).toEqual([26, 26, 26]);
+    expect(library.songNames).toEqual(['a.mid', 'b.mid', 'c.mid']);
   });
 
   describe('duplicate names on add', () => {
