@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
+import { ReloadPageButton } from './components/ReloadPageButton.tsx';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -12,13 +13,7 @@ createRoot(document.getElementById('root')!).render(
           <section className="error" role="alert">
             <strong>問題が発生しました:</strong> {error.message}
             <br />
-            <button
-              type="button"
-              className="file-select-button"
-              onClick={() => window.location.reload()}
-            >
-              ページを再読み込み
-            </button>
+            <ReloadPageButton className="file-select-button" />
           </section>
         </main>
       )}
