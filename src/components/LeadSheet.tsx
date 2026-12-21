@@ -1,5 +1,6 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
+import { flushSync } from 'react-dom';
 import { useMediaQuery } from '../hooks/useMediaQuery.ts';
 import { barDemands, barFits, labelScale, sampleLabels } from '../lib/layout/barFit.ts';
 import type { BarDemand, LabelDemands, LabelSamples, MeasuredLabel } from '../lib/layout/barFit.ts';
@@ -14,6 +15,8 @@ import {
   sameScoreRows,
 } from '../lib/layout/scoreRows.ts';
 import type { BarCell, PlacedInRow, ScoreRowSpec } from '../lib/layout/scoreRows.ts';
+import { scoreViewport } from '../lib/layout/scoreViewport.ts';
+import type { RowRange } from '../lib/layout/scoreViewport.ts';
 import { labelSpan, spreadLabels } from '../lib/layout/spread.ts';
 import type { SpreadItem } from '../lib/layout/spread.ts';
 import type { PlaybackScheduler } from '../lib/player/scheduler.ts';
@@ -173,18 +176,60 @@ export const LeadSheet = memo(function LeadSheet({
     [placed, timing.ppq],
   );
 
+  const [viewport, setViewport] = useState<RowRange>({ start: 0, end: 0 });
+  const updateViewport = useCallback(() => {
+    const boxes = scoreRef.current?.children;
+    if (!boxes) return;
+    const next = scoreViewport(
+      boxes.length,
+      (i) => boxes[i]!.getBoundingClientRect(),
+      // Safari shrinks innerHeight while the page is pinch-zoomed.
+      Math.max(window.innerHeight, document.documentElement.clientHeight),
+    );
+    setViewport((prev) => (prev.start === next.start && prev.end === next.end ? prev : next));
+  }, []);
+  useLayoutEffect(() => {
+    const score = scoreRef.current;
+    if (!score) return;
+    updateViewport();
+    // Rendering before the paint avoids a frame of empty rows after a long jump. During playback,
+    // that would put the render and the paint in one long task, which can delay notes.
+    const update = () => {
+      if (scheduler.getState().isPlaying) updateViewport();
+      else flushSync(updateViewport);
+    };
+    const showAll = () => flushSync(() => setViewport({ start: 0, end: score.children.length }));
+    const observer = new ResizeObserver(update);
+    observer.observe(score);
+    window.addEventListener('scroll', update);
+    window.addEventListener('resize', update);
+    window.addEventListener('beforeprint', showAll);
+    window.addEventListener('afterprint', update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+      window.removeEventListener('beforeprint', showAll);
+      window.removeEventListener('afterprint', update);
+    };
+  }, [placed, scheduler, updateViewport]);
+
+  // Separate from the playhead effect: scrolling must not restart it and re-center the page.
+  // Runs before labelShifts reads layout, or the first colors would fade in.
   const mark = useRef<((tick: number, at: BarCell | null) => void) | null>(null);
   useLayoutEffect(() => {
     const container = scoreRef.current;
     if (!container) return;
-    const chords = markProgress(container, 'score-chord', progress.chords);
-    const lyrics = markProgress(container, 'score-lyric', progress.lyrics);
-    const cells = Array.from(container.children, (row) =>
-      row.querySelectorAll<HTMLElement>('.score-bar-cell'),
-    );
+    const chords = markProgress(container, 'score-chord', progress.chords, viewport.start);
+    const lyrics = markProgress(container, 'score-lyric', progress.lyrics, viewport.start);
+    const cells = rows
+      .slice(viewport.start, viewport.end)
+      .map((_, i) =>
+        container.children[viewport.start + i]!.querySelectorAll<HTMLElement>('.score-bar-cell'),
+      );
     let currentCell: HTMLElement | null = null;
     mark.current = (tick, at) => {
-      const cell = at ? (cells[at.row]?.[at.cell] ?? null) : null;
+      const cell = at ? (cells[at.row - viewport.start]?.[at.cell] ?? null) : null;
       if (cell !== currentCell) {
         currentCell?.classList.remove('score-bar-cell--current');
         cell?.classList.add('score-bar-cell--current');
@@ -195,26 +240,33 @@ export const LeadSheet = memo(function LeadSheet({
     };
     const tick = secondsToTick(scheduler.getPosition(), sequence);
     mark.current(tick, barCellAt(barPositionAt(tick, timing), rows));
-    // Row layout has already resolved the unplayed colors, so the first marking would fade.
-    for (const a of container.getAnimations({ subtree: true })) a.finish();
     return () => {
       currentCell?.classList.remove('score-bar-cell--current');
       mark.current = null;
     };
-  }, [sequence, scheduler, timing, rows, progress]);
+  }, [sequence, scheduler, timing, rows, progress, viewport]);
 
-  // Whatever moves the labels also changes the rows or the fit.
+  const previousLayout = useRef<{ rows: ScoreRowSpec[]; fit: LabelFit; viewport: RowRange } | null>(
+    null,
+  );
   useLayoutEffect(() => {
     const score = scoreRef.current;
     if (!score || labelFit === null) return;
-    const rowEls = score.querySelectorAll<HTMLElement>(':scope > .score-row');
+    const prev = previousLayout.current;
+    const keep = prev?.rows === rows && prev.fit === labelFit ? prev.viewport : null;
+    previousLayout.current = { rows, fit: labelFit, viewport };
     // Every row is read before any is written, or each row would lay the page out again.
-    const shifts = rows.flatMap(({ barCount }, i) => [
-      ...labelShifts(rowEls[i]?.querySelector('.score-chords'), barCount, CHORD_PAD, CHORD_GAP),
-      ...labelShifts(rowEls[i]?.querySelector('.score-lyrics'), barCount, LYRIC_PAD, LYRIC_GAP),
-    ]);
+    const shifts = rows.slice(viewport.start, viewport.end).flatMap(({ barCount }, offset) => {
+      const i = viewport.start + offset;
+      if (keep && i >= keep.start && i < keep.end) return [];
+      const row = score.children[i]!;
+      return [
+        ...labelShifts(row.querySelector('.score-chords'), barCount, CHORD_PAD, CHORD_GAP),
+        ...labelShifts(row.querySelector('.score-lyrics'), barCount, LYRIC_PAD, LYRIC_GAP),
+      ];
+    });
     for (const { el, dx } of shifts) el.style.transform = `translateX(${dx}px)`;
-  }, [rows, labelFit]);
+  }, [rows, labelFit, viewport]);
 
   const barTimeSignatures = useMemo(() => {
     const map = new Map<number, TimeSignature>();
@@ -290,6 +342,8 @@ export const LeadSheet = memo(function LeadSheet({
             block: 'center',
             behavior: scrolled ? 'smooth' : 'instant',
           });
+          // The scroll event for an instant jump comes only after this frame is painted.
+          if (!scrolled) flushSync(updateViewport);
           scrolled = true;
         }
         recenter = false;
@@ -309,37 +363,10 @@ export const LeadSheet = memo(function LeadSheet({
       const head = playheads[lastActiveRowIdx];
       if (head) head.style.opacity = '0';
     };
-  }, [sequence, scheduler, rows, timing, autoScroll]);
+  }, [sequence, scheduler, rows, timing, autoScroll, updateViewport]);
 
-  if (totalBars === 0) return null;
-  if (timing.ppq <= 0) return null;
-
-  return (
-    <div className="card lead-sheet">
-      <div className="score" ref={scoreRef}>
-        {rows.map((row, i) => {
-          const scales = rowScales(labelFit, row);
-          return (
-            <ScoreRow
-              key={row.startBar}
-              startBar={row.startBar}
-              barCount={row.barCount}
-              barsPerRow={row.barsPerRow}
-              chordScale={scales.chord}
-              lyricScale={scales.lyric}
-              chords={placed.chords[i]!}
-              rehearsals={placed.rehearsals[i]!}
-              syllables={placed.syllables[i]!}
-              timing={timing}
-              barTimeSignatures={barTimeSignatures}
-              barKeySignatures={barKeySignatures}
-              barTempoBpms={barTempoBpms}
-              keyShifts={keyShifts}
-              chordDegrees={chordDegrees}
-            />
-          );
-        })}
-      </div>
+  const measureLayer = useMemo(
+    () => (
       <div className="score-measure" ref={measureRef} aria-hidden="true">
         <div className="score-measure-chords">
           {chordSamples.samples.map((c, i) => (
@@ -358,6 +385,41 @@ export const LeadSheet = memo(function LeadSheet({
           ))}
         </div>
       </div>
+    ),
+    [chordSamples, timing, keyShifts, chordDegrees, lyricSamples],
+  );
+
+  if (totalBars === 0) return null;
+  if (timing.ppq <= 0) return null;
+
+  return (
+    <div className="card lead-sheet">
+      <div className="score" ref={scoreRef}>
+        {rows.map((row, i) => {
+          const scales = rowScales(labelFit, row);
+          return (
+            <ScoreRow
+              key={row.startBar}
+              visible={i >= viewport.start && i < viewport.end}
+              startBar={row.startBar}
+              barCount={row.barCount}
+              barsPerRow={row.barsPerRow}
+              chordScale={scales.chord}
+              lyricScale={scales.lyric}
+              chords={placed.chords[i]!}
+              rehearsals={placed.rehearsals[i]!}
+              syllables={placed.syllables[i]!}
+              timing={timing}
+              barTimeSignatures={barTimeSignatures}
+              barKeySignatures={barKeySignatures}
+              barTempoBpms={barTempoBpms}
+              keyShifts={keyShifts}
+              chordDegrees={chordDegrees}
+            />
+          );
+        })}
+      </div>
+      {measureLayer}
     </div>
   );
 });
@@ -366,9 +428,10 @@ function markProgress(
   container: HTMLElement,
   block: string,
   progress: ReturnType<typeof scoreProgress>,
+  firstRow: number,
 ) {
   const els = container.querySelectorAll<HTMLElement>(`.${block}`);
-  return trackProgress(progress, 0, els.length, (i, passed, current) => {
+  return trackProgress(progress, firstRow, els.length, (i, passed, current) => {
     const classes = els[i]!.classList;
     classes.toggle(`${block}--passed`, passed);
     classes.toggle(`${block}--current`, current);
@@ -384,6 +447,7 @@ function sameKeyDisplay(a: KeySignature, b: KeySignature): boolean {
 }
 
 const ScoreRow = memo(function ScoreRow({
+  visible,
   startBar,
   barCount,
   barsPerRow,
@@ -399,6 +463,7 @@ const ScoreRow = memo(function ScoreRow({
   keyShifts,
   chordDegrees,
 }: {
+  visible: boolean;
   startBar: number;
   barCount: number;
   barsPerRow: number;
@@ -419,86 +484,92 @@ const ScoreRow = memo(function ScoreRow({
     [barCount, startBar],
   );
 
+  // Keep the empty staff and lyric layers at their natural heights for scrollIntoView.
   return (
     <div className="score-row" style={{ width: `${(barCount / barsPerRow) * 100}%` }}>
       <span className="score-playhead" aria-hidden="true" style={{ opacity: 0 }} />
       <div className="score-rehearsals">
-        {rehearsals.map((p, i) => (
-          <span
-            key={i}
-            className={
-              p.xPercent === 0 ? 'score-rehearsal score-rehearsal--start' : 'score-rehearsal'
-            }
-            style={{ left: `${p.xPercent}%` }}
-          >
-            {p.item.letter}
-            {"'".repeat(p.item.variation)}
-          </span>
-        ))}
+        {visible &&
+          rehearsals.map((p, i) => (
+            <span
+              key={i}
+              className={
+                p.xPercent === 0 ? 'score-rehearsal score-rehearsal--start' : 'score-rehearsal'
+              }
+              style={{ left: `${p.xPercent}%` }}
+            >
+              {p.item.letter}
+              {"'".repeat(p.item.variation)}
+            </span>
+          ))}
       </div>
 
       <div className="score-staff">
-        <div className="score-bars">
-          {bars.map((bar) => {
-            const sig = barTimeSignatures.get(bar);
-            const key = barKeySignatures.get(bar);
-            const bpm = barTempoBpms.get(bar);
-            return (
-              <div key={bar} className="score-bar-cell">
-                <div className="score-bar-head">
-                  <span className="score-bar-num">{bar}</span>
-                  {key &&
-                    (() => {
-                      const semitones = keyShiftAt(key.tick, keyShifts);
-                      const shifted =
-                        semitones === 0
-                          ? key.signature
-                          : shiftKeySignature(key.signature, semitones);
-                      const label = formatKeySignature(shifted);
-                      return (
-                        <span className="score-key">
-                          <span className="score-key-label">KEY</span>
-                          <span className="score-key-value">
-                            <AccidentalText text={label} />
+        {visible && (
+          <div className="score-bars">
+            {bars.map((bar) => {
+              const sig = barTimeSignatures.get(bar);
+              const key = barKeySignatures.get(bar);
+              const bpm = barTempoBpms.get(bar);
+              return (
+                <div key={bar} className="score-bar-cell">
+                  <div className="score-bar-head">
+                    <span className="score-bar-num">{bar}</span>
+                    {key &&
+                      (() => {
+                        const semitones = keyShiftAt(key.tick, keyShifts);
+                        const shifted =
+                          semitones === 0
+                            ? key.signature
+                            : shiftKeySignature(key.signature, semitones);
+                        const label = formatKeySignature(shifted);
+                        return (
+                          <span className="score-key">
+                            <span className="score-key-label">KEY</span>
+                            <span className="score-key-value">
+                              <AccidentalText text={label} />
+                            </span>
                           </span>
-                        </span>
-                      );
-                    })()}
-                  {sig && (
-                    <span className="score-timesig">
-                      {sig.numerator}/{sig.denominator}
-                    </span>
-                  )}
-                  {bpm !== undefined && (
-                    <span className="score-tempo">
-                      <span className="score-tempo-note">♩</span>={bpm}
-                    </span>
-                  )}
+                        );
+                      })()}
+                    {sig && (
+                      <span className="score-timesig">
+                        {sig.numerator}/{sig.denominator}
+                      </span>
+                    )}
+                    {bpm !== undefined && (
+                      <span className="score-tempo">
+                        <span className="score-tempo-note">♩</span>={bpm}
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
 
         <div className="score-chords" style={scaleStyle('--score-chord-scale', chordScale)}>
-          {chords.map((p, i) => (
-            <ChordLabel
-              key={i}
-              msg={p.item}
-              bar={p.barIndex}
-              left={p.xPercent}
-              timing={timing}
-              keyShifts={keyShifts}
-              chordDegrees={chordDegrees}
-            />
-          ))}
+          {visible &&
+            chords.map((p, i) => (
+              <ChordLabel
+                key={i}
+                msg={p.item}
+                bar={p.barIndex}
+                left={p.xPercent}
+                timing={timing}
+                keyShifts={keyShifts}
+                chordDegrees={chordDegrees}
+              />
+            ))}
         </div>
 
         {syllables.length > 0 && (
           <div className="score-lyrics" style={scaleStyle('--score-lyric-scale', lyricScale)}>
-            {syllables.map((p, i) => (
-              <LyricLabel key={i} syllable={p.item} bar={p.barIndex} left={p.xPercent} />
-            ))}
+            {visible &&
+              syllables.map((p, i) => (
+                <LyricLabel key={i} syllable={p.item} bar={p.barIndex} left={p.xPercent} />
+              ))}
           </div>
         )}
       </div>
