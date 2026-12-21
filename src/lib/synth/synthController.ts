@@ -1,3 +1,4 @@
+import { ASSET_LOAD_HINT, AssetLoadError } from '../assetLoadError.ts';
 import type {
   BuiltinSynthEngine,
   BuiltinSynthEngineCallbacks,
@@ -37,6 +38,7 @@ export interface BuiltinSynthState {
   readonly active: boolean;
   readonly engine: BuiltinSynthEngine | null;
   readonly error: string | null;
+  readonly assetLoadFailed: boolean;
   readonly soundBank: SoundBankEntry | null;
   readonly savedSoundBank: SoundBankEntry | null;
   readonly notice: string | null;
@@ -85,6 +87,7 @@ export function createBuiltinSynthController(deps: BuiltinSynthDeps): BuiltinSyn
     active,
     engine: null,
     error: null,
+    assetLoadFailed: false,
     soundBank: null,
     savedSoundBank: null,
     notice: null,
@@ -159,7 +162,7 @@ export function createBuiltinSynthController(deps: BuiltinSynthDeps): BuiltinSyn
     try {
       outcome = await loaded.result;
     } catch (e) {
-      if (isLive()) update({ error: `音源を読み込めませんでした: ${formatError(e)}` });
+      if (isLive()) update(loadFailure('音源を読み込めませんでした', e));
       return;
     }
     if (outcome !== 'fallback' || !isLive()) return;
@@ -264,7 +267,11 @@ export function createBuiltinSynthController(deps: BuiltinSynthDeps): BuiltinSyn
         await engine.loadSoundBank(await deps.fetchBundledSoundBank(), { bundled: true });
         if (operation.isLive()) update({ soundBank: BUNDLED_SOUND_BANK });
       } catch (e) {
-        messages.push(`標準の音源を読み込めませんでした: ${formatError(e)}`);
+        messages.push(
+          e instanceof AssetLoadError
+            ? `標準の音源を読み込めませんでした。${ASSET_LOAD_HINT}`
+            : `標準の音源を読み込めませんでした: ${formatError(e)}`,
+        );
       }
       if (operation.isLive()) update({ notice: messages.length > 0 ? messages.join(' ') : null });
     } finally {
@@ -309,6 +316,7 @@ export function createBuiltinSynthController(deps: BuiltinSynthDeps): BuiltinSyn
         update({
           engine: loaded.engine,
           error: null,
+          assetLoadFailed: false,
           processorFailure: null,
           soundBank: loaded.soundBank,
           savedSoundBank: loaded.saved,
@@ -319,7 +327,7 @@ export function createBuiltinSynthController(deps: BuiltinSynthDeps): BuiltinSyn
         if (token !== loadToken) return;
         loading = false;
         update({
-          error: `内蔵音源を準備できませんでした: ${formatError(e)}`,
+          ...loadFailure('内蔵音源を準備できませんでした', e),
           processorFailure: null,
         });
       },
@@ -367,7 +375,7 @@ export function createBuiltinSynthController(deps: BuiltinSynthDeps): BuiltinSyn
     retry: () => {
       const previous = state.engine;
       cancelLoad();
-      update({ error: null, engine: null });
+      update({ error: null, assetLoadFailed: false, engine: null });
       previous?.destroy();
       maybeLoad();
     },
@@ -381,6 +389,15 @@ export function createBuiltinSynthController(deps: BuiltinSynthDeps): BuiltinSyn
     loadUserSoundBank,
     resetSoundBank,
   };
+}
+
+function loadFailure(
+  message: string,
+  error: unknown,
+): Pick<BuiltinSynthState, 'error' | 'assetLoadFailed'> {
+  return error instanceof AssetLoadError
+    ? { error: '内蔵音源を読み込めませんでした。', assetLoadFailed: true }
+    : { error: `${message}: ${formatError(error)}`, assetLoadFailed: false };
 }
 
 function formatError(error: unknown): string {

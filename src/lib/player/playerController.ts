@@ -1,3 +1,4 @@
+import { ASSET_LOAD_HINT } from '../assetLoadError.ts';
 import type { KeyShiftChange } from '../smf/fixedKey.ts';
 import type { PlaybackSequence } from '../smf/playback.ts';
 import type { BuiltinSynthOutput } from '../synth/builtinOutput.ts';
@@ -208,10 +209,14 @@ export function createPlayerController(deps: PlayerDeps): PlayerController {
     return sendFailureCache.failure;
   };
 
-  const loadFailureOf = (message: string | null): PlayerFailure | null => {
+  const loadFailureOf = (
+    message: string | null,
+    assetLoadFailed: boolean,
+  ): PlayerFailure | null => {
     if (message === null) return null;
     if (loadFailureCache?.message !== message) {
-      loadFailureCache = { message, failure: { message, hint: '設定から再読み込みできます。' } };
+      const hint = assetLoadFailed ? ASSET_LOAD_HINT : '設定から再読み込みできます。';
+      loadFailureCache = { message, failure: { message, hint } };
     }
     return loadFailureCache.failure;
   };
@@ -235,6 +240,7 @@ export function createPlayerController(deps: PlayerDeps): PlayerController {
     const processorFailure = builtinSelected ? synthState.processorFailure : null;
     const loadFailure = loadFailureOf(
       builtinSelected && builtinSynthStatus(synthState) === 'error' ? synthState.error : null,
+      synthState.assetLoadFailed,
     );
     const outputReady = builtinSelected
       ? builtinOutput !== null && !synthState.isBusy

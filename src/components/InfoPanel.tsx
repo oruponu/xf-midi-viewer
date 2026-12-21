@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import { usePlaybackPosition } from '../hooks/usePlaybackPosition.ts';
+import { ASSET_LOAD_HINT, AssetLoadError, loadAsset } from '../lib/assetLoadError.ts';
 import { centeredScrollTop, PANEL_INSET_CHANGE_EVENT } from '../lib/layout/panelCover.ts';
 import type { PlaybackScheduler } from '../lib/player/scheduler.ts';
 import type { KeyShiftChange } from '../lib/smf/fixedKey.ts';
@@ -34,6 +35,7 @@ import { partColorOf } from '../lib/xf/vocalPart.ts';
 import { ErrorBoundary } from './ErrorBoundary.tsx';
 import { KaraokeView } from './KaraokeView.tsx';
 import { LeadSheet } from './LeadSheet.tsx';
+import { ReloadPageButton } from './ReloadPageButton.tsx';
 
 type ScoreViewComponent = typeof import('./ScoreView.tsx').ScoreView;
 
@@ -43,7 +45,7 @@ let scoreViewLoading: Promise<void> | null = null;
 // VexFlow and its Bravura font are large, and phones never show the score, so they load on demand.
 // The score measures Bravura glyphs on its first render, so the font must be ready first.
 function loadScoreView(): Promise<void> {
-  scoreViewLoading ??= import('./ScoreView.tsx').then(async (module) => {
+  scoreViewLoading ??= loadAsset(() => import('./ScoreView.tsx')).then(async (module) => {
     await document.fonts.load('30px Bravura');
     ScoreView = module.ScoreView;
   });
@@ -109,11 +111,22 @@ export function InfoPanel(props: InfoPanelProps) {
     >
       <ErrorBoundary
         key={props.activeTab}
-        fallback={(error) => (
-          <div className="error" role="alert">
-            <strong>このビューを表示できませんでした:</strong> {error.message}
-          </div>
-        )}
+        fallback={(error) =>
+          error instanceof AssetLoadError ? (
+            <div className="error" role="alert">
+              <strong>譜面を読み込めませんでした。</strong>
+              <br />
+              {ASSET_LOAD_HINT}
+              <div className="error-action">
+                <ReloadPageButton className="file-select-button" />
+              </div>
+            </div>
+          ) : (
+            <div className="error" role="alert">
+              <strong>このビューを表示できませんでした:</strong> {error.message}
+            </div>
+          )
+        }
       >
         <ActiveView {...props} />
       </ErrorBoundary>

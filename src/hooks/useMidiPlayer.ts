@@ -23,6 +23,7 @@ export type { MidiAccessState, MidiOutputOption, PlayerFailure };
 export interface BuiltinSynth {
   status: BuiltinSynthStatus;
   error: string | null;
+  assetLoadFailed: boolean;
   output: BuiltinSynthOutput | null;
   soundBank: SoundBankEntry | null;
   nextSoundBank: SoundBankEntry;
@@ -90,6 +91,7 @@ export function useMidiPlayer(
     (): BuiltinSynth => ({
       status: builtinSynthStatus(synthState),
       error: synthState.supported ? synthState.error : builtinSynthUnsupportedReason(),
+      assetLoadFailed: synthState.assetLoadFailed,
       output: synthState.engine?.output ?? null,
       soundBank: synthState.soundBank,
       nextSoundBank: nextSoundBankToLoad(synthState.savedSoundBank),

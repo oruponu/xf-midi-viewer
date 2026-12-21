@@ -8,6 +8,7 @@ import { BUNDLED_SOUND_BANK } from '../lib/synth/soundBank.ts';
 import { tabIndexForKey } from '../lib/tabNavigation.ts';
 import { CloseIcon } from './CloseIcon.tsx';
 import { LibraryFolderButton } from './LibraryFolderButton.tsx';
+import { ReloadPageButton } from './ReloadPageButton.tsx';
 
 type SettingsTabId = 'view' | 'playback' | 'library' | 'about';
 
@@ -384,11 +385,15 @@ function OutputControl({ player }: { player: PlayerOutputProps }) {
             {player.midiAccessState === 'requesting' ? '確認中' : 'MIDI許可'}
           </button>
         )}
-        {player.selectedOutputId === BUILTIN_OUTPUT_ID && builtin.status === 'error' && (
-          <button className="midi-request-button" type="button" onClick={builtin.retry}>
-            再読み込み
-          </button>
-        )}
+        {player.selectedOutputId === BUILTIN_OUTPUT_ID &&
+          builtin.status === 'error' &&
+          (builtin.assetLoadFailed ? (
+            <ReloadPageButton className="midi-request-button" />
+          ) : (
+            <button className="midi-request-button" type="button" onClick={builtin.retry}>
+              再読み込み
+            </button>
+          ))}
       </div>
       <p className="settings-midi-status">{outputStatusText(player)}</p>
       {player.selectedOutputId === BUILTIN_OUTPUT_ID && builtin.status === 'ready' && (
