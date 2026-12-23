@@ -21,6 +21,7 @@ import type { Settings } from './hooks/useSettings.ts';
 import { useSongLoader } from './hooks/useSongLoader.ts';
 import { useTheme } from './hooks/useTheme.ts';
 import { useWakeLock } from './hooks/useWakeLock.ts';
+import { APP_NAME } from './lib/appInfo.ts';
 import { MIDI_EXTENSIONS } from './lib/library/midiFiles.ts';
 import { songInfoFromXf } from './lib/library/songInfo.ts';
 import type { PlaybackScheduler } from './lib/player/scheduler.ts';
@@ -33,7 +34,6 @@ import { tabIndexForKey } from './lib/tabNavigation.ts';
 import { nextTheme } from './lib/theme.ts';
 import type { Theme } from './lib/theme.ts';
 
-const APP_NAME = 'XF MIDI Viewer';
 const PART_PANEL_ID = 'part-panel';
 const FILE_ACCEPT = [...MIDI_EXTENSIONS, 'audio/midi'].join(',');
 
