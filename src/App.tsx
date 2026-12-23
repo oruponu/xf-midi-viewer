@@ -346,6 +346,7 @@ function App() {
             </div>
             <p className="empty-state-note">フォルダを選択すると、曲の一覧から開けます。</p>
             <p className="empty-state-formats">対応形式: {MIDI_EXTENSIONS.join(' ')}</p>
+            <p className="empty-state-note">開いたファイルはサーバーに送信しません。</p>
             <StartDemo />
           </section>
         )}
