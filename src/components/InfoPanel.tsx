@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import { usePlaybackPosition } from '../hooks/usePlaybackPosition.ts';
+import type { InfoPanelTab } from '../lib/activeTab.ts';
 import { ASSET_LOAD_HINT, AssetLoadError, loadAsset } from '../lib/assetLoadError.ts';
 import { centeredScrollTop, PANEL_INSET_CHANGE_EVENT } from '../lib/layout/panelCover.ts';
 import type { PlaybackScheduler } from '../lib/player/scheduler.ts';
@@ -11,6 +12,7 @@ import { secondsToTick } from '../lib/smf/playback.ts';
 import type { PlaybackSequence } from '../lib/smf/playback.ts';
 import { formatKeySignature, formatTickAsBarBeat } from '../lib/smf/timing.ts';
 import type { SmfTiming } from '../lib/smf/timing.ts';
+import { hasLeadSheet } from '../lib/song.ts';
 import type { Song } from '../lib/song.ts';
 import { songHeading } from '../lib/songHeading.ts';
 import type { FileSummary } from '../lib/songLoader.ts';
@@ -83,14 +85,13 @@ function ScorePanel(props: ComponentProps<ScoreViewComponent>) {
 
 const NO_CHANNELS: readonly number[] = [];
 
-export type InfoPanelTab = 'leadSheet' | 'score' | 'lyrics' | 'karaoke' | 'details';
-
 type InfoPanelProps = {
   id: string;
   labelledBy: string;
   file: FileSummary | null;
   song: Song;
   activeTab: InfoPanelTab;
+  canShowScore: boolean;
   scheduler: PlaybackScheduler;
   autoScrollLeadSheet?: boolean;
   autoScrollLyrics?: boolean;
@@ -138,6 +139,7 @@ function ActiveView({
   file,
   song,
   activeTab,
+  canShowScore,
   scheduler,
   autoScrollLeadSheet = true,
   autoScrollLyrics = true,
@@ -168,6 +170,15 @@ function ActiveView({
       />
     );
   }
+  if (activeTab !== 'details' && !hasLeadSheet(song)) {
+    return (
+      <EmptyView
+        title="表示できるコードと歌詞がありません"
+        hint={canShowScore ? undefined : '譜面は横向きなど幅の広い画面で表示できます'}
+      />
+    );
+  }
+
   const hasKaraoke = data.karaoke.header !== null || data.karaoke.events.length > 0;
   const hasStyle = data.style.events.length > 0;
   const empty =
@@ -178,7 +189,7 @@ function ActiveView({
     !hasStyle;
 
   if (empty) {
-    return activeTab === 'details' ? (
+    return (
       <div className="details-view">
         {file && <FileSection file={file} />}
         <SmfMetaSection events={metaEvents} timing={timing} />
@@ -186,33 +197,25 @@ function ActiveView({
           <p className="muted">XFデータは含まれていません</p>
         </div>
       </div>
-    ) : (
-      <EmptyView title="表示できるXFデータはありません" />
     );
   }
 
-  const showChart =
-    chords.length > 0 || rehearsals.length > 0 || parsedKaraoke.syllables.length > 0;
-
   return (
     <>
-      {activeTab === 'leadSheet' &&
-        (showChart ? (
-          <LeadSheet
-            chords={chords}
-            rehearsals={rehearsals}
-            syllables={parsedKaraoke.syllables}
-            timing={timing}
-            sequence={sequence}
-            scheduler={scheduler}
-            autoScroll={autoScrollLeadSheet}
-            chordDegrees={chordDegrees}
-            keyShifts={keyShifts}
-            playbackRate={playbackRate}
-          />
-        ) : (
-          <EmptyView title="リードシート情報はありません" />
-        ))}
+      {activeTab === 'leadSheet' && (
+        <LeadSheet
+          chords={chords}
+          rehearsals={rehearsals}
+          syllables={parsedKaraoke.syllables}
+          timing={timing}
+          sequence={sequence}
+          scheduler={scheduler}
+          autoScroll={autoScrollLeadSheet}
+          chordDegrees={chordDegrees}
+          keyShifts={keyShifts}
+          playbackRate={playbackRate}
+        />
+      )}
 
       {activeTab === 'lyrics' &&
         (hasKaraoke && parsedKaraoke.tokens.length > 0 ? (
@@ -286,11 +289,17 @@ function DetailsView({
   );
 }
 
-function EmptyView({ title }: { title: string }) {
+function EmptyView({
+  title,
+  hint = '詳細タブで解析結果を確認できます',
+}: {
+  title: string;
+  hint?: string;
+}) {
   return (
     <div className="card empty-view">
       <h3>{title}</h3>
-      <p className="muted">詳細タブで解析結果を確認できます</p>
+      <p className="muted">{hint}</p>
     </div>
   );
 }

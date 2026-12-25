@@ -1,3 +1,4 @@
+import { decodeText, detectTextEncoding } from './textEncoding.ts';
 import type { KeySignatureChange } from './timing.ts';
 import type { SmfFile } from './types.ts';
 
@@ -38,7 +39,7 @@ export function extractMetaEvents(smf: SmfFile): SmfMetaEvents {
       if (ev.kind !== 'meta') continue;
       const d = ev.data;
       if (ev.metaType === TRACK_NAME && trackIndex === 0 && trackName === null) {
-        trackName = new TextDecoder('iso-8859-1').decode(d);
+        trackName = decodeText(d, detectTextEncoding([d]));
       } else if (ev.metaType === TIME_SIGNATURE && d.length >= 4) {
         timeSignatures.push({ tick, numerator: d[0]!, denominator: 2 ** d[1]! });
       } else if (ev.metaType === SET_TEMPO && d.length >= 3) {

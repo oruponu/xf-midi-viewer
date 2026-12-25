@@ -9,9 +9,8 @@ function fileAt(path: string): File {
 
 describe('isMidiFileName', () => {
   test('accepts MIDI extensions in any case', () => {
-    expect(['a.mid', 'b.MID', 'c.midi', 'd.kar', 'e.xih', 'f.xkm'].every(isMidiFileName)).toBe(
-      true,
-    );
+    expect(['a.mid', 'b.MID', 'c.midi', 'e.xih', 'f.xkm'].every(isMidiFileName)).toBe(true);
+    expect(isMidiFileName('d.kar')).toBe(false);
     expect(isMidiFileName('desktop.ini')).toBe(false);
     expect(isMidiFileName('mid')).toBe(false);
   });

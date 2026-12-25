@@ -4,7 +4,6 @@ import './App.css';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { ErrorToast } from './components/ErrorToast.tsx';
 import { InfoPanel } from './components/InfoPanel.tsx';
-import type { InfoPanelTab } from './components/InfoPanel.tsx';
 import { LibraryDrawer } from './components/LibraryDrawer.tsx';
 import { LibraryFolderButton } from './components/LibraryFolderButton.tsx';
 import { PartPanel } from './components/PartPanel.tsx';
@@ -21,12 +20,15 @@ import type { Settings } from './hooks/useSettings.ts';
 import { useSongLoader } from './hooks/useSongLoader.ts';
 import { useTheme } from './hooks/useTheme.ts';
 import { useWakeLock } from './hooks/useWakeLock.ts';
+import { resolveActiveTab } from './lib/activeTab.ts';
+import type { InfoPanelTab } from './lib/activeTab.ts';
 import { APP_NAME } from './lib/appInfo.ts';
 import { MIDI_EXTENSIONS } from './lib/library/midiFiles.ts';
 import { songInfoFromXf } from './lib/library/songInfo.ts';
 import type { PlaybackScheduler } from './lib/player/scheduler.ts';
 import { buildFixedKeyShifts } from './lib/smf/fixedKey.ts';
 import type { KeyShiftChange } from './lib/smf/fixedKey.ts';
+import { hasLeadSheet } from './lib/song.ts';
 import type { Song } from './lib/song.ts';
 import { songHeading } from './lib/songHeading.ts';
 import type { FileSummary, SongErrorReason } from './lib/songLoader.ts';
@@ -50,9 +52,9 @@ function App() {
   const [isLibraryOpen, setIsLibraryOpen] = useState(false);
   const [isPartPanelOpen, setIsPartPanelOpen] = useState(false);
   const [selectedTab, setActiveTab] = useState<InfoPanelTab>('leadSheet');
+  // Every load creates a new FileSummary, so reopening a song forgets the choice.
+  const [tabChosenFor, setTabChosenFor] = useState<FileSummary | null>(null);
   const canShowScore = useMediaQuery(SCORE_MEDIA_QUERY);
-  // The selection is kept, so the score comes back when the screen is large enough again.
-  const activeTab = selectedTab === 'score' && !canShowScore ? 'leadSheet' : selectedTab;
   const togglePartPanel = useCallback(() => setIsPartPanelOpen((open) => !open), []);
   const closePartPanel = useCallback(() => setIsPartPanelOpen(false), []);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -72,6 +74,13 @@ function App() {
   }, [isLibraryDocked, updateSettings]);
   const song = songState.current?.song ?? null;
   const file = songState.current?.file ?? null;
+  // selectedTab is left as is, so the user's tab comes back when the screen or song allows it.
+  const activeTab = resolveActiveTab({
+    selected: selectedTab,
+    canShowScore,
+    hasLeadSheet: song === null || hasLeadSheet(song),
+    chosenForSong: file !== null && tabChosenFor === file,
+  });
   const loadFailure = songState.failure;
   const [dismissedFailureId, setDismissedFailureId] = useState<number | null>(null);
   const songKey = file ? `${file.name}-${file.size}-${file.lastModified}` : 'empty';
@@ -91,6 +100,16 @@ function App() {
   const { play, pause, stop } = player;
   const { notice: playerNotice, dismiss: dismissPlayerNotice } = useFailureNotice(player.failure);
   useWakeLock(isPlaying);
+
+  useEffect(() => {
+    // Resize events come before media query changes, so this runs before the score renders.
+    const onResize = () => {
+      const { matches } = window.matchMedia(SCORE_MEDIA_QUERY);
+      if (matches !== canShowScore) scheduler.bufferForRender();
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [canShowScore, scheduler]);
 
   const songTitle = heading?.title;
   useEffect(() => {
@@ -389,9 +408,11 @@ function App() {
             onPause={pause}
             onStop={stop}
             activeTab={activeTab}
+            canShowScore={canShowScore}
             onTabChange={(tab) => {
               if (tab !== activeTab) scheduler.bufferForRender();
               setActiveTab(tab);
+              setTabChosenFor(file);
             }}
             isPartPanelOpen={isPartPanelOpen}
             onTogglePartPanel={togglePartPanel}
@@ -573,6 +594,7 @@ function PlayerScope({
   onPause,
   onStop,
   activeTab,
+  canShowScore,
   onTabChange,
   isPartPanelOpen,
   onTogglePartPanel,
@@ -592,6 +614,7 @@ function PlayerScope({
   onPause: () => void;
   onStop: () => void;
   activeTab: InfoPanelTab;
+  canShowScore: boolean;
   onTabChange: (tab: InfoPanelTab) => void;
   isPartPanelOpen: boolean;
   onTogglePartPanel: () => void;
@@ -641,6 +664,7 @@ function PlayerScope({
         file={file}
         song={song}
         activeTab={activeTab}
+        canShowScore={canShowScore}
         scheduler={scheduler}
         autoScrollLeadSheet={settings.autoScrollLeadSheet}
         autoScrollLyrics={settings.autoScrollLyrics}

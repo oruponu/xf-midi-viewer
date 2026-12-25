@@ -1,4 +1,4 @@
-export const MIDI_EXTENSIONS: readonly string[] = ['.mid', '.midi', '.kar', '.xih', '.xkm'];
+export const MIDI_EXTENSIONS: readonly string[] = ['.mid', '.midi', '.xih', '.xkm'];
 
 export function isMidiFileName(name: string): boolean {
   const lower = name.toLowerCase();

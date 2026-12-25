@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { SmfChunk, SmfFile, SmfTrack, TrackEvent } from '../smf/types.ts';
+import { decodeXfText } from './decode.ts';
 import {
   extractXf,
   parseVocalPartCue,
@@ -380,6 +381,45 @@ describe('extractXf - karaoke', () => {
     ]);
     const k = extractXf(smf).karaoke;
     expect(k.events[0]).toEqual({ kind: 'lyric', tick: 0, text: '楽' });
+  });
+
+  test('detects Shift_JIS lyrics without a language', () => {
+    const smf = makeSmf([
+      {
+        events: [
+          makeMeta(0x05, u8(0x83, 0x5c)),
+          makeMeta(0x05, u8(0x0d)),
+          makeMeta(0x05, u8(0x82, 0xe7)),
+        ],
+      },
+    ]);
+    expect(extractXf(smf).karaoke.events).toEqual([
+      { kind: 'lyric', tick: 0, text: 'ソ' },
+      { kind: 'carriageReturn', tick: 0 },
+      { kind: 'lyric', tick: 0, text: 'ら' },
+    ]);
+  });
+
+  test('detects the encoding when the $Lyrc language is empty', () => {
+    const smf = makeSmf([
+      { events: [makeMeta(0x07, ascii('$Lyrc:1:0:')), makeMeta(0x05, u8(0x82, 0xa0))] },
+    ]);
+    expect(extractXf(smf).karaoke.events).toEqual([{ kind: 'lyric', tick: 0, text: 'あ' }]);
+  });
+
+  test('detects the encoding of lyrics in an XFKM chunk', () => {
+    const smf = makeSmf([], [{ type: 'XFKM', data: u8(0x00, 0xff, 0x05, 2, 0x82, 0xa0) }]);
+    expect(extractXf(smf).karaoke.events).toEqual([{ kind: 'lyric', tick: 0, text: 'あ' }]);
+  });
+
+  test('keeps the declared language over detection', () => {
+    const bytes = u8(0x82, 0xa0);
+    const smf = makeSmf([
+      { events: [makeMeta(0x07, ascii('$Lyrc:1:0:L1')), makeMeta(0x05, bytes)] },
+    ]);
+    expect(extractXf(smf).karaoke.events).toEqual([
+      { kind: 'lyric', tick: 0, text: decodeXfText(bytes, 'L1') },
+    ]);
   });
 
   test('identifies CR (FF 05 01 0D) and LF (FF 05 01 0A) as separate kinds', () => {
