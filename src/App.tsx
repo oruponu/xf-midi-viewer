@@ -101,6 +101,16 @@ function App() {
   const { notice: playerNotice, dismiss: dismissPlayerNotice } = useFailureNotice(player.failure);
   useWakeLock(isPlaying);
 
+  useEffect(() => {
+    // Resize events come before media query changes, so this runs before the score renders.
+    const onResize = () => {
+      const { matches } = window.matchMedia(SCORE_MEDIA_QUERY);
+      if (matches !== canShowScore) scheduler.bufferForRender();
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [canShowScore, scheduler]);
+
   const songTitle = heading?.title;
   useEffect(() => {
     document.title = songTitle ? `${songTitle} - ${APP_NAME}` : APP_NAME;
