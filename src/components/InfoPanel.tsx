@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import { usePlaybackPosition } from '../hooks/usePlaybackPosition.ts';
+import type { InfoPanelTab } from '../lib/activeTab.ts';
 import { ASSET_LOAD_HINT, AssetLoadError, loadAsset } from '../lib/assetLoadError.ts';
 import { centeredScrollTop, PANEL_INSET_CHANGE_EVENT } from '../lib/layout/panelCover.ts';
 import type { PlaybackScheduler } from '../lib/player/scheduler.ts';
@@ -83,8 +84,6 @@ function ScorePanel(props: ComponentProps<ScoreViewComponent>) {
 }
 
 const NO_CHANNELS: readonly number[] = [];
-
-export type InfoPanelTab = 'leadSheet' | 'score' | 'lyrics' | 'karaoke' | 'details';
 
 type InfoPanelProps = {
   id: string;
