@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { soundingChannels } from './smf/noteActivity.ts';
-import { buildSong } from './song.ts';
+import { buildSong, hasLeadSheet } from './song.ts';
 import type { SmfChunk, SmfFile, TrackEvent } from './smf/types.ts';
 
 const meta = (deltaTime: number, metaType: number, data: number[]): TrackEvent => ({
@@ -17,6 +17,11 @@ const noteOff = (deltaTime: number, note: number): TrackEvent => ({
   deltaTime,
   event: { kind: 'noteOff', channel: 0, note, velocity: 0 },
 });
+
+const BROKEN_XFKM: SmfChunk = {
+  type: 'XFKM',
+  data: new Uint8Array([0x00, 0x90, 0x3c, 0x40]),
+};
 
 const NO_SINCE: readonly number[] = new Array<number>(16).fill(0);
 
@@ -158,9 +163,7 @@ describe('buildSong', () => {
   });
 
   test('keeps the playback sequence and reports the error when the XF data is broken', () => {
-    const song = buildSong(
-      makeSmf([noteOn(0, 60)], [{ type: 'XFKM', data: new Uint8Array([0x00, 0x90, 0x3c, 0x40]) }]),
-    );
+    const song = buildSong(makeSmf([noteOn(0, 60)], [BROKEN_XFKM]));
 
     expect(song.xfError).toMatch(/unexpected status.*XFKM/);
     expect(song.xf.karaoke.events).toEqual([]);
@@ -188,5 +191,20 @@ describe('buildSong', () => {
     expect(soundingChannels(short.noteActivity, 0.12, NO_SINCE)).toBe(0);
     expect(soundingChannels(long.noteActivity, 0.49, NO_SINCE)).toBe(1);
     expect(soundingChannels(long.noteActivity, 0.5, NO_SINCE)).toBe(0);
+  });
+});
+
+describe('hasLeadSheet', () => {
+  test.each([
+    ['a chord', [meta(0, 0x7f, [0x43, 0x7b, 0x01, 0x31, 0x00, 0x7f, 0x7f])], true],
+    ['a rehearsal mark', [meta(0, 0x7f, [0x43, 0x7b, 0x02, 0x03])], true],
+    ['a lyric', [meta(0, 0x05, ascii('a'))], true],
+    ['notes only', [noteOn(0, 60)], false],
+  ])('checks a song with %s', (_, events, expected) => {
+    expect(hasLeadSheet(buildSong(makeSmf(events)))).toBe(expected);
+  });
+
+  test('is false when the XF data is broken', () => {
+    expect(hasLeadSheet(buildSong(makeSmf([noteOn(0, 60)], [BROKEN_XFKM])))).toBe(false);
   });
 });

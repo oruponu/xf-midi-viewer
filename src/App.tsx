@@ -389,6 +389,7 @@ function App() {
             onPause={pause}
             onStop={stop}
             activeTab={activeTab}
+            canShowScore={canShowScore}
             onTabChange={(tab) => {
               if (tab !== activeTab) scheduler.bufferForRender();
               setActiveTab(tab);
@@ -573,6 +574,7 @@ function PlayerScope({
   onPause,
   onStop,
   activeTab,
+  canShowScore,
   onTabChange,
   isPartPanelOpen,
   onTogglePartPanel,
@@ -592,6 +594,7 @@ function PlayerScope({
   onPause: () => void;
   onStop: () => void;
   activeTab: InfoPanelTab;
+  canShowScore: boolean;
   onTabChange: (tab: InfoPanelTab) => void;
   isPartPanelOpen: boolean;
   onTogglePartPanel: () => void;
@@ -641,6 +644,7 @@ function PlayerScope({
         file={file}
         song={song}
         activeTab={activeTab}
+        canShowScore={canShowScore}
         scheduler={scheduler}
         autoScrollLeadSheet={settings.autoScrollLeadSheet}
         autoScrollLyrics={settings.autoScrollLyrics}

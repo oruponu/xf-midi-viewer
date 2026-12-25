@@ -1453,6 +1453,10 @@
   font-size: 15px;
 }
 
+.empty-view {
+  word-break: auto-phrase;
+}
+
 .version-row {
   display: flex;
   align-items: center;

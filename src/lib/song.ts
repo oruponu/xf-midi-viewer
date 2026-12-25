@@ -70,6 +70,10 @@ export function buildSong(smf: SmfFile): Song {
   };
 }
 
+export function hasLeadSheet(song: Pick<Song, 'chords' | 'rehearsals' | 'karaoke'>): boolean {
+  return song.chords.length > 0 || song.rehearsals.length > 0 || song.karaoke.syllables.length > 0;
+}
+
 function extractXfOrEmpty(smf: SmfFile): { xf: XfData; xfError: string | null } {
   try {
     return { xf: extractXf(smf), xfError: null };
