@@ -1,4 +1,5 @@
 import { ByteReader } from '../smf/reader.ts';
+import { decodeText, detectTextEncoding } from '../smf/textEncoding.ts';
 import type { SmfFile, SmfTrack } from '../smf/types.ts';
 import { decodeLatin1, decodeXfText } from './decode.ts';
 import { extractStyle } from './style.ts';
@@ -241,6 +242,15 @@ function metasFromXfkmChunk(data: Uint8Array): RawMetaAtTick[] {
   return out;
 }
 
+function lyricDecoder(
+  metas: readonly RawMetaAtTick[],
+  language: string | undefined,
+): (bytes: Uint8Array) => string {
+  if (language !== undefined) return (bytes) => decodeXfText(bytes, language);
+  const encoding = detectTextEncoding(metas.filter((m) => m.metaType === 0x05).map((m) => m.data));
+  return (bytes) => decodeText(bytes, encoding);
+}
+
 function buildKaraoke(metas: RawMetaAtTick[]): XfKaraokeData {
   let header: XfLyricsHeader | null = null;
   for (const m of metas) {
@@ -252,7 +262,7 @@ function buildKaraoke(metas: RawMetaAtTick[]): XfKaraokeData {
     }
   }
 
-  const language = header?.language;
+  const decodeLyric = lyricDecoder(metas, header?.language);
   const events: KaraokeEvent[] = [];
 
   for (const m of metas) {
@@ -269,8 +279,7 @@ function buildKaraoke(metas: RawMetaAtTick[]): XfKaraokeData {
       } else if (m.data.length === 1 && m.data[0] === 0x0a) {
         events.push({ kind: 'lineFeed', tick: m.tick });
       } else {
-        const text = decodeXfText(m.data, language);
-        events.push({ kind: 'lyric', tick: m.tick, text });
+        events.push({ kind: 'lyric', tick: m.tick, text: decodeLyric(m.data) });
       }
     }
   }
