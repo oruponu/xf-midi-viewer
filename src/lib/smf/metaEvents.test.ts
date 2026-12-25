@@ -69,6 +69,16 @@ describe('extractMetaEvents', () => {
     expect(extractMetaEvents(smf).trackName).toBe('Song');
   });
 
+  test('detects a Shift_JIS track name', () => {
+    const smf = makeSmf([{ events: [meta(0, 0x03, [0x83, 0x5c, 0x82, 0xe7])] }]);
+    expect(extractMetaEvents(smf).trackName).toBe('ソら');
+  });
+
+  test('keeps an accented Latin-1 track name', () => {
+    const smf = makeSmf([{ events: [meta(0, 0x03, ascii('Canción'))] }]);
+    expect(extractMetaEvents(smf).trackName).toBe('Canción');
+  });
+
   test('merges events from all tracks in tick order', () => {
     const smf = makeSmf([
       { events: [meta(960, 0x51, [0x07, 0xa1, 0x20])] },
