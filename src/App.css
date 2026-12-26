@@ -2903,6 +2903,21 @@
   }
 }
 
+.score-loading {
+  margin: 0;
+  padding: 48px 16px;
+  color: var(--text);
+  font-size: 14px;
+  text-align: center;
+  animation: score-loading-appear 0.15s 0.3s backwards;
+}
+
+@keyframes score-loading-appear {
+  from {
+    opacity: 0;
+  }
+}
+
 .score-view-frame {
   position: relative;
   overflow: hidden;

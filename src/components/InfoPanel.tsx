@@ -80,7 +80,14 @@ function ScorePanel(props: ComponentProps<ScoreViewComponent>) {
     };
   }, [loaded, scheduler]);
   if (failure) throw failure.error;
-  return loaded && ScoreView && <ScoreView {...props} />;
+  if (!loaded || !ScoreView) {
+    return (
+      <p className="score-loading" role="status">
+        譜面を読み込み中
+      </p>
+    );
+  }
+  return <ScoreView {...props} />;
 }
 
 const NO_CHANNELS: readonly number[] = [];
