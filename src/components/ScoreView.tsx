@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Renderer } from 'vexflow/bravura';
 import type { PlaybackScheduler } from '../lib/player/scheduler.ts';
 import type { ChannelPart } from '../lib/smf/channelVoices.ts';
 import type { KeyShiftChange } from '../lib/smf/fixedKey.ts';
@@ -25,10 +24,13 @@ import { buildScoreModel } from '../lib/score/notation.ts';
 import type { NamedTick, ScoreStaff } from '../lib/score/notation.ts';
 import {
   createWheelPager,
-  dragTurn,
+  dragAxis,
+  dragSlide,
   pageIndexAt,
   pageStartTick,
   pageViewStart,
+  releaseTurn,
+  settleSlide,
   turnPage,
   wheelTurn,
 } from '../lib/score/pages.ts';
@@ -42,12 +44,7 @@ import {
   SAMPLE_WINDOW_MS,
 } from '../lib/momentum.ts';
 import type { MotionSample } from '../lib/momentum.ts';
-import { cellsInView, inDrawOrder } from '../lib/score/cells.ts';
-import type { Cell } from '../lib/score/cells.ts';
 import {
-  drawCell,
-  drawSignature,
-  drawStaffPlaceholder,
   measureKeyChange,
   measurePrefix,
   measureSignature,
@@ -57,8 +54,12 @@ import {
   STAFF_GAP,
   TOP,
 } from './scoreCell.ts';
-import { CHORD_BAND_PX, CHORD_GAP_PX, chordElement, measureChords } from './scoreChords.ts';
-import { LYRIC_BAND_PX, LYRIC_GAP_PX, lyricElement, measureLyrics } from './scoreLyrics.ts';
+import { createCellLayer, HOST_PAD } from './scoreCellLayer.ts';
+import type { CellRange } from './scoreCellLayer.ts';
+import { createSheetFactory } from './scoreSheet.ts';
+import type { RowWindow, ScoreSheet } from './scoreSheet.ts';
+import { CHORD_BAND_PX, CHORD_GAP_PX, measureChords } from './scoreChords.ts';
+import { LYRIC_BAND_PX, LYRIC_GAP_PX, measureLyrics } from './scoreLyrics.ts';
 
 const LABEL_WIDTH = 120;
 const PLAYHEAD_RATIO = 0.25;
@@ -72,18 +73,13 @@ const ROOM_ABOVE = TOP + STAFF_CENTER - HALF_STAFF;
 const ROOM_BELOW = STAFF_GAP - STAFF_CENTER - HALF_STAFF + BOTTOM_ROOM;
 // Extra width rendered beyond the visible area on each side, in score units.
 const RENDER_MARGIN = 200;
-// The brace of a grand staff reaches about 8px left of the first cell. The host clips what it
-// paints, so the cells start this far inside it, in CSS pixels.
-const HOST_PAD = 12;
-// Cells are keyed as bar * STAFF_KEY + staff.
-const STAFF_KEY = 1000;
-// How far before the barline the end of a tie into the next page starts, in score units.
-const TIE_IN_LENGTH = 12;
 // A barline is drawn right of its x, so the last one on a page needs this room past its bar.
 const BARLINE_WIDTH = 1;
 const DRAG_THRESHOLD_PX = 5;
 const WHEEL_LINE_PX = 16;
 const GLIDE_MS = 250;
+const SETTLE_MS = 200;
+const WHEEL_TURN_MS = 250;
 // In client pixels per millisecond.
 const COAST_START_SPEED = 0.1;
 const COAST_STOP_SPEED = 0.02;
@@ -131,30 +127,6 @@ function labelPlacements(staves: readonly ScoreStaff[]): LabelPlacement[] {
     else out.push({ staff, first: si, count: 1 });
   });
   return out;
-}
-
-// A tie into the next bar is one path from the cell of the bar it starts in. Its thin end is all
-// that reaches past the barline, so a page that starts with the next bar shows a short copy instead.
-function addTieEnds(cell: HTMLElement, width: number, nextKeyChange: number): void {
-  for (const tie of cell.querySelectorAll<SVGPathElement>('.vf-stavetie path')) {
-    const n = tie
-      .getAttribute('d')
-      ?.match(/-?\d+(\.\d+)?/g)
-      ?.map(Number);
-    if (!n || n.length < 8) continue;
-    const [x1, y, over, x2, under] = [n[0]!, n[1]!, n[3]!, n[4]!, n[7]!];
-    if (x2 <= width + 1) continue;
-    const from = Math.max(x1, width + nextKeyChange - TIE_IN_LENGTH);
-    const mid = (from + x2) / 2;
-    const bend = (to: number) => y + (to - y) * 0.6;
-    const end = tie.cloneNode() as SVGPathElement;
-    end.setAttribute(
-      'd',
-      `M${from} ${y}Q${mid} ${bend(over)},${x2} ${y}Q${mid} ${bend(under)},${from} ${y}Z`,
-    );
-    end.classList.add('score-view-tie-in');
-    tie.after(end);
-  }
 }
 
 function labelIndexAt(labels: readonly NamedTick[], tick: number): number {
@@ -402,19 +374,40 @@ export function ScoreView({
   }, [model, geometry, pageBars, shownChords, chordLabels, chordWidths]);
   const hostRef = useRef<HTMLDivElement>(null);
   const playheadRef = useRef<HTMLDivElement>(null);
-  const pageEndRef = useRef<HTMLDivElement>(null);
-  const signatureRef = useRef<HTMLDivElement>(null);
+  const sheetsRef = useRef<HTMLDivElement>(null);
   const [labelKey, setLabelKey] = useState('');
 
   useEffect(() => {
     const host = hostRef.current;
     const viewport = viewportRef.current;
     const playhead = playheadRef.current;
-    const pageEnd = pageEndRef.current;
-    const signature = signatureRef.current;
-    if (!host || !viewport || !playhead) return;
-    host.replaceChildren();
-    const rendered = new Map<number, HTMLElement>();
+    const sheetsHost = sheetsRef.current;
+    if (!viewport) return;
+    const context = {
+      model,
+      geometry,
+      rows,
+      padTop: pad.top,
+      lyrics: lyricLayout.byStaff,
+      chords: chordLayout.byBar,
+    };
+    const pages = layout.pages ?? [];
+    const strip =
+      host && playhead
+        ? {
+            host,
+            playhead,
+            cells: createCellLayer(host, { ...context, keyChangeWidths: null }, HOST_PAD),
+          }
+        : null;
+    const makeSheet =
+      sheetsHost &&
+      createSheetFactory(sheetsHost, { ...context, keyChangeWidths, pages, signaturePx });
+    const sheets = new Map<number, ScoreSheet>();
+    const sheetEdge = document.createElement('div');
+    sheetEdge.className = 'score-view-sheet-edge';
+    sheetEdge.hidden = true;
+    sheetsHost?.appendChild(sheetEdge);
     let raf = 0;
     const minX = tickToX(geometry, model.bars, 0);
     const maxX = tickToX(geometry, model.bars, Infinity);
@@ -423,45 +416,25 @@ export function ScoreView({
     let viewX: number | null = null;
     let shownX = minX;
     let lastPosition = scheduler.getPosition();
-    const pages = layout.pages ?? [];
-    let signatureKey: number | null = null;
-    const drawSignatures = (keySharps: number) => {
-      if (!signature) return;
-      signature.replaceChildren();
-      const width = (signaturePx - HOST_PAD) / SCALE;
-      model.staves.forEach((staff, si) => {
-        const div = document.createElement('div');
-        const renderer = new Renderer(div, Renderer.Backends.SVG);
-        renderer.resize(width * SCALE, STAFF_GAP * SCALE);
-        const ctx = renderer.getContext();
-        ctx.scale(SCALE, SCALE);
-        div.className = 'score-view-cell';
-        div.style.left = `${HOST_PAD}px`;
-        div.style.top = `${(pad.top + rows.tops[si]!) * SCALE}px`;
-        drawSignature(ctx, staff, keySharps, width);
-        signature.appendChild(div);
-      });
-    };
-    const offsets = new Map<HTMLElement, number>();
-    // A paged score stands still between page turns, so its transforms are only written on change.
-    const moveTo = (el: HTMLElement, px: number) => {
-      if (offsets.get(el) === px) return;
-      offsets.set(el, px);
-      el.style.transform = `translate3d(${px}px, 0, 0)`;
-    };
     // The page shown while paged through by hand; null follows playback.
     let viewPage: number | null = null;
+    // How far the sheets are from rest, in the view's own pixels: below 0 the shown page has slid
+    // left off the next one, above 0 the previous page has come in over it.
+    let slide = 0;
+    let settle: { from: number; startMs: number; durationMs: number } | null = null;
     const wheelPager = createWheelPager();
     let glide: { from: number; startMs: number } | null = null;
     let drag: {
       id: number;
       source: DragSource;
-      startClientX: number;
-      startClientY: number;
+      press: MotionSample;
       lastClientY: number;
       startX: number;
-      moved: boolean;
-      // A press that stops a coast only stops it.
+      // Null until the pointer has moved; x turns the page, y does everything else.
+      axis: 'x' | 'y' | null;
+      // Playback or a seek took the page over.
+      cancelled: boolean;
+      // A press that stops a coast or a settling page only stops it.
       clickable: boolean;
       samples: MotionSample[];
     } | null = null;
@@ -483,8 +456,23 @@ export function ScoreView({
 
     const playheadPage = () =>
       pageIndexAt(pages, geometry, model.bars, secondsToTick(scheduler.getPosition(), sequence));
-    const turn = (direction: 1 | -1) => {
-      viewPage = turnPage(pages, viewPage ?? playheadPage(), direction);
+    const shownPage = () => viewPage ?? playheadPage();
+    const startSettle = (durationMs: number) => {
+      if (reducedMotion()) slide = 0;
+      settle = slide === 0 ? null : { from: slide, startMs: performance.now(), durationMs };
+    };
+    const finishSettle = () => {
+      if (settle) slide = 0;
+      settle = null;
+    };
+    const turn = (direction: 1 | -1, durationMs: number) => {
+      finishSettle();
+      const from = shownPage();
+      const to = turnPage(pages, from, direction);
+      if (to === from) return;
+      viewPage = to;
+      slide += direction * viewportWidth;
+      startSettle(durationMs);
     };
 
     const wheelPixels = (e: WheelEvent, delta: number, page: number) =>
@@ -510,7 +498,7 @@ export function ScoreView({
         // Shift and line or page deltas come from a mouse wheel, which turns in notches.
         const stepped = e.shiftKey || e.deltaMode !== WheelEvent.DOM_DELTA_PIXEL;
         const step = wheelPager(delta, stepped, e.timeStamp);
-        if (step !== 0) turn(step);
+        if (step !== 0 && !drag) turn(step, WHEEL_TURN_MS);
         return;
       }
       const horizontal = e.deltaX !== 0 ? e.deltaX : e.shiftKey ? e.deltaY : 0;
@@ -528,71 +516,102 @@ export function ScoreView({
       drag = null;
       delete viewport.dataset.dragging;
     };
+    const cancelDrag = () => {
+      endDrag();
+      startSettle(SETTLE_MS);
+    };
 
     const startDrag = (
       id: number,
       source: DragSource,
-      clientX: number,
-      clientY: number,
-      clickable = coast === null,
+      press: MotionSample,
+      clickable = coast === null && settle === null,
     ) => {
       drag = {
         id,
         source,
-        startClientX: clientX,
-        startClientY: clientY,
-        lastClientY: clientY,
+        press,
+        lastClientY: press.y,
         startX: viewX ?? shownX,
-        moved: false,
+        axis: null,
+        cancelled: false,
         clickable,
         samples: [],
       };
       coast = null;
+      finishSettle();
     };
 
-    const moveDrag = (clientX: number, clientY: number) => {
+    const moveDrag = (sample: MotionSample) => {
       if (!drag) return;
-      const now = performance.now();
-      drag.samples.push({ t: now, x: clientX, y: clientY });
-      while (now - drag.samples[0]!.t > SAMPLE_WINDOW_MS) drag.samples.shift();
-      const dx = clientX - drag.startClientX;
-      if (!drag.moved && Math.hypot(dx, clientY - drag.startClientY) < DRAG_THRESHOLD_PX) return;
-      drag.moved = true;
+      drag.samples.push(sample);
+      while (sample.t - drag.samples[0]!.t > SAMPLE_WINDOW_MS) drag.samples.shift();
+      const dx = sample.x - drag.press.x;
+      const dy = sample.y - drag.press.y;
+      if (!drag.axis) {
+        if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+        drag.axis = paged && !isPlaying() ? dragAxis(dx, dy) : 'y';
+      }
       viewport.dataset.dragging = '';
+      if (drag.axis === 'x') {
+        if (drag.cancelled) return;
+        const index = shownPage();
+        slide = dragSlide(dx, viewportWidth * zoom, index > 0, index < pages.length - 1) / zoom;
+        return;
+      }
       // The browser already pans the page for touch and pen.
       if (drag.source === 'mouse') {
-        window.scrollBy(0, drag.lastClientY - clientY);
-        drag.lastClientY = clientY;
+        window.scrollBy(0, drag.lastClientY - sample.y);
+        drag.lastClientY = sample.y;
       }
       if (isPlaying() || paged) return;
       scrollTo(drag.startX - dx / (SCALE * zoom));
     };
 
-    const startCoast = (samples: readonly MotionSample[], source: DragSource) => {
+    const startCoast = (
+      samples: readonly MotionSample[],
+      releasedAt: number,
+      source: DragSource,
+    ) => {
       if (reducedMotion()) return;
-      const now = performance.now();
-      const v = releaseVelocity(samples, now);
+      const v = releaseVelocity(samples, releasedAt);
       const vx = isPlaying() || paged ? 0 : v.vx;
       const vy = source === 'mouse' ? v.vy : 0;
       if (Math.hypot(vx, vy) < COAST_START_SPEED) return;
-      coast = { startMs: now, vx, vy, fromX: viewX ?? shownX, scrolledY: 0 };
+      coast = { startMs: performance.now(), vx, vy, fromX: viewX ?? shownX, scrolledY: 0 };
     };
 
-    const finishDrag = (clientX: number, clientY: number) => {
+    const releaseSheet = (samples: readonly MotionSample[], releasedAt: number) => {
+      const index = shownPage();
+      const direction = releaseTurn(
+        slide * zoom,
+        releaseVelocity(samples, releasedAt).vx,
+        viewportWidth * zoom,
+        index > 0,
+        index < pages.length - 1,
+      );
+      if (direction === 0) startSettle(SETTLE_MS);
+      else turn(direction, SETTLE_MS);
+    };
+
+    const finishDrag = ({ t, x: clientX }: MotionSample) => {
       if (!drag) return;
-      const { moved, clickable, samples, source, startClientX, startClientY } = drag;
+      const { axis, cancelled, clickable, press, samples, source } = drag;
       endDrag();
-      if (moved) {
-        const direction = dragTurn(clientX - startClientX, clientY - startClientY);
-        if (paged && !isPlaying() && direction !== 0) turn(direction);
-        startCoast(samples, source);
+      if (axis === 'x') {
+        // A quick flick can send a single move, which has no speed without the press.
+        if (!cancelled) releaseSheet(samples.length > 1 ? samples : [press, ...samples], t);
+        return;
+      }
+      if (axis === 'y') {
+        startCoast(samples, t, source);
         return;
       }
       if (!clickable || isPlaying()) return;
       const offset = (clientX - viewport.getBoundingClientRect().left) / zoom;
       let x: number;
       if (paged) {
-        const page = pages[viewPage ?? playheadPage()];
+        const page = pages[shownPage()];
         const start = page ? pageViewStart(page, geometry, keyChangeWidths) : 0;
         x = start + (offset - signaturePx) / SCALE;
         if (!page || x < start || x >= page.end) return;
@@ -609,21 +628,27 @@ export function ScoreView({
       glide = paged || reducedMotion() ? null : { from, startMs: performance.now() };
     };
 
+    // The event's own time: handlers run late while a new page is being drawn.
+    const sampleOf = (e: Event, at: { clientX: number; clientY: number }): MotionSample => ({
+      t: e.timeStamp,
+      x: at.clientX,
+      y: at.clientY,
+    });
     const onPointerDown = (e: PointerEvent) => {
       if (e.pointerType === 'touch' || e.button !== 0 || drag) return;
-      startDrag(e.pointerId, e.pointerType === 'pen' ? 'pen' : 'mouse', e.clientX, e.clientY);
+      startDrag(e.pointerId, e.pointerType === 'pen' ? 'pen' : 'mouse', sampleOf(e, e));
       viewport.setPointerCapture(e.pointerId);
     };
     const isPointerDrag = (e: PointerEvent) =>
       drag !== null && drag.source !== 'touch' && drag.id === e.pointerId;
     const onPointerMove = (e: PointerEvent) => {
-      if (isPointerDrag(e)) moveDrag(e.clientX, e.clientY);
+      if (isPointerDrag(e)) moveDrag(sampleOf(e, e));
     };
     const onPointerUp = (e: PointerEvent) => {
-      if (isPointerDrag(e)) finishDrag(e.clientX, e.clientY);
+      if (isPointerDrag(e)) finishDrag(sampleOf(e, e));
     };
     const onPointerCancel = (e: PointerEvent) => {
-      if (isPointerDrag(e)) endDrag();
+      if (isPointerDrag(e)) cancelDrag();
     };
 
     // Touch leaves the vertical pan to the browser and reads touch events, which keep coming while
@@ -636,28 +661,28 @@ export function ScoreView({
     const onTouchStart = (e: TouchEvent) => {
       // A second finger is a pinch, which the browser handles.
       if (e.touches.length > 1) {
-        if (drag?.source === 'touch') endDrag();
+        if (drag?.source === 'touch') cancelDrag();
         return;
       }
       const t = e.changedTouches[0];
       if (!t) return;
       if (!drag) {
-        startDrag(t.identifier, 'touch', t.clientX, t.clientY);
-      } else if (drag.source === 'pen' && !drag.moved) {
+        startDrag(t.identifier, 'touch', sampleOf(e, t));
+      } else if (drag.source === 'pen' && !drag.axis) {
         // iOS also sends touch events for a pencil, which keep coming while the page scrolls.
-        startDrag(t.identifier, 'touch', t.clientX, t.clientY, drag.clickable);
+        startDrag(t.identifier, 'touch', sampleOf(e, t), drag.clickable);
       }
     };
     const onTouchMove = (e: TouchEvent) => {
       const t = draggedTouch(e.touches);
-      if (t) moveDrag(t.clientX, t.clientY);
+      if (t) moveDrag(sampleOf(e, t));
     };
     const onTouchEnd = (e: TouchEvent) => {
       const t = draggedTouch(e.changedTouches);
-      if (t) finishDrag(t.clientX, t.clientY);
+      if (t) finishDrag(sampleOf(e, t));
     };
     const onTouchCancel = (e: TouchEvent) => {
-      if (draggedTouch(e.changedTouches)) endDrag();
+      if (draggedTouch(e.changedTouches)) cancelDrag();
     };
 
     viewport.addEventListener('wheel', onWheel, { passive: false });
@@ -670,79 +695,116 @@ export function ScoreView({
     viewport.addEventListener('touchend', onTouchEnd);
     viewport.addEventListener('touchcancel', onTouchCancel);
 
-    const cellElement = (bi: number, si: number) => {
-      const div = document.createElement('div');
-      const width = geometry.width[bi]!;
-      const renderer = new Renderer(div, Renderer.Backends.SVG);
-      renderer.resize(width * SCALE, STAFF_GAP * SCALE);
-      const ctx = renderer.getContext();
-      ctx.scale(SCALE, SCALE);
-      div.className = 'score-view-cell';
-      div.style.width = `${width * SCALE}px`;
-      div.style.height = `${STAFF_GAP * SCALE}px`;
-      div.style.left = `${geometry.x[bi]! * SCALE + HOST_PAD}px`;
-      div.style.top = `${(pad.top + rows.tops[si]!) * SCALE}px`;
-      return { div, ctx };
+    const showStrip = (
+      frameStart: number,
+      tick: number,
+      playheadX: number,
+      rowWindow: RowWindow,
+      drawEnd: number,
+    ): number | null => {
+      if (!strip) return null;
+      const viewWidth = viewport.clientWidth / SCALE;
+      let x = viewX ?? playheadX;
+      if (glide) {
+        const t = (frameStart - glide.startMs) / GLIDE_MS;
+        if (t >= 1) glide = null;
+        else x = glide.from + (playheadX - glide.from) * (1 - (1 - t) ** 3);
+      }
+      shownX = x;
+      strip.host.style.transform = `translate3d(${viewport.clientWidth * PLAYHEAD_RATIO - x * SCALE - HOST_PAD}px, 0, 0)`;
+      strip.playhead.style.transform = `translate3d(${(playheadX - x) * SCALE}px, 0, 0)`;
+      const viewFrom = x - viewWidth * PLAYHEAD_RATIO;
+      const viewTo = x + viewWidth * (1 - PLAYHEAD_RATIO);
+      const from = viewFrom - RENDER_MARGIN;
+      const to = viewTo + RENDER_MARGIN;
+      const range: CellRange = {
+        from,
+        to,
+        keepFrom: from - viewWidth,
+        keepTo: to + viewWidth,
+        viewFrom,
+        viewTo,
+        near: x,
+        ...rowWindow,
+      };
+      strip.cells.prune(range);
+      strip.cells.drawInView(range, drawEnd);
+      strip.cells.drawRest(range, drawEnd);
+      strip.cells.drawPlaceholders(range, performance.now() + PLACEHOLDER_BUDGET_MS);
+      return x === playheadX ? tick : xToTick(geometry, model.bars, x);
     };
 
-    const markLeadBarline = (div: HTMLElement, bi: number) => {
-      const keyChange = keyChangeWidths[bi]!;
-      const barline = keyChange > 0 ? div.querySelector<SVGElement>('.vf-stavebarline') : null;
-      if (barline) {
-        barline.classList.add('score-view-lead-barline');
-        barline.style.setProperty('--key-change', `${keyChange}px`);
+    const sheetAt = (index: number) => {
+      let sheet = sheets.get(index);
+      if (!sheet && makeSheet && pages[index]) {
+        sheet = makeSheet(index);
+        sheets.set(index, sheet);
       }
+      return sheet;
     };
 
-    const placeholders = new Map<number, HTMLElement>();
-    const renderPlaceholder = (bi: number, si: number) => {
-      const { div, ctx } = cellElement(bi, si);
-      drawStaffPlaceholder(ctx, model, bi, si, geometry);
-      if (paged) markLeadBarline(div, bi);
-      host.appendChild(div);
-      placeholders.set(bi * STAFF_KEY + si, div);
+    const showSheetEdge = (comesIn: boolean) => {
+      sheetEdge.hidden = slide === 0;
+      if (slide === 0) return;
+      const leftEdge = slide > 0 && !comesIn;
+      sheetEdge.dataset.side = leftEdge ? 'left' : 'right';
+      const x = slide < 0 ? viewportWidth + slide : slide;
+      sheetEdge.style.transform = `translate3d(${leftEdge ? `calc(${x}px - 100%)` : `${x}px`}, 0, 0)`;
     };
 
-    const renderCell = (bi: number, si: number) => {
-      const { div, ctx } = cellElement(bi, si);
-      const width = geometry.width[bi]!;
-      if (drawCell(ctx, model, bi, si, geometry)) div.classList.add('score-view-cell--mark');
-      const lyrics = lyricLayout.byStaff.get(si)?.get(bi);
-      const lyricTop = rows.lyricTops[si];
-      if (lyrics && lyricTop != null) {
-        const band = document.createElement('div');
-        band.className = 'score-view-lyrics';
-        band.style.top = `${(lyricTop - rows.tops[si]!) * SCALE}px`;
-        band.style.height = `${LYRIC_BAND_PX}px`;
-        for (const lyric of lyrics) {
-          const el = lyricElement(lyric.syllable);
-          el.style.left = `${(lyric.x - geometry.x[bi]!) * SCALE}px`;
-          band.appendChild(el);
-        }
-        div.appendChild(band);
+    const showSheets = (
+      playing: boolean,
+      tick: number,
+      playheadX: number,
+      rowWindow: RowWindow,
+      drawEnd: number,
+    ): number | null => {
+      const playIndex = pageIndexAt(pages, geometry, model.bars, tick);
+      const base = viewPage ?? playIndex;
+      const page = pages[base];
+      const current = sheetAt(base);
+      if (!page || !current) return null;
+      for (const [index, sheet] of sheets) {
+        if (Math.abs(index - base) <= 1) continue;
+        sheet.remove();
+        sheets.delete(index);
       }
-      const barChords = si === 0 ? chordLayout.byBar.get(bi) : undefined;
-      if (barChords) {
-        const band = document.createElement('div');
-        band.className = 'score-view-chords';
-        band.style.top = `${-(pad.top + rows.tops[0]!) * SCALE}px`;
-        band.style.height = `${CHORD_BAND_PX}px`;
-        for (const chord of barChords) {
-          const el = chordElement(chord.label);
-          el.style.left = `${(chord.x - geometry.x[bi]!) * SCALE}px`;
-          band.appendChild(el);
-        }
-        div.appendChild(band);
+      const next = sheetAt(base + 1);
+      // Playback never goes back a page, but the one it has just left can stay.
+      const previous = playing ? sheets.get(base - 1) : sheetAt(base - 1);
+      const uncovered = slide === 0 ? -1 : base + (slide < 0 ? 1 : -1);
+      const comesIn = slide > 0 && base > 0;
+      // Percentages, as the viewport can grow before the sheets are laid out again.
+      previous?.place(comesIn ? `calc(${slide}px - 100%)` : '-100%', 3);
+      current.place(comesIn ? '0px' : `${slide}px`, 2);
+      // Nothing but the background shows left of the first page.
+      next?.place(slide > 0 && !comesIn ? '100%' : '0px', 1);
+      showSheetEdge(comesIn);
+      for (const [index, sheet] of sheets)
+        sheet.setPlayhead(index === playIndex ? playheadX : null);
+
+      const following = base === playIndex;
+      const nearOf = (index: number) => {
+        const { start, end } = pages[index]!;
+        if (index === base) return following ? Math.min(playheadX, end) : start;
+        return index === uncovered ? end : start;
+      };
+      const layers = [base, base + 1, base - 1].flatMap((index) => {
+        const sheet = sheets.get(index);
+        return sheet
+          ? [{ index, cells: sheet.cells, range: sheet.range(rowWindow, nearOf(index)) }]
+          : [];
+      });
+      const inView = layers.filter(({ index }) => index === base || index === uncovered);
+      for (const { cells, range } of layers) cells.prune(range);
+      for (const { cells, range } of inView) cells.drawInView(range, drawEnd);
+      for (const { index, cells, range } of layers) {
+        if (index >= base || !playing) cells.drawRest(range, drawEnd);
       }
-      if (paged) {
-        addTieEnds(div, width, keyChangeWidths[bi + 1] ?? 0);
-        markLeadBarline(div, bi);
+      for (const { cells, range } of inView) {
+        cells.drawPlaceholders(range, performance.now() + PLACEHOLDER_BUDGET_MS);
       }
-      const key = bi * STAFF_KEY + si;
-      host.appendChild(div);
-      rendered.set(key, div);
-      placeholders.get(key)?.remove();
-      placeholders.delete(key);
+      return following ? tick : pageStartTick(page, geometry, model.bars);
     };
 
     const loop = () => {
@@ -755,7 +817,14 @@ export function ScoreView({
         viewX = null;
         viewPage = null;
         glide = null;
+        slide = 0;
+        settle = null;
+        if (drag?.axis === 'x') drag.cancelled = true;
         if (coast?.vx) coast = null;
+      }
+      if (settle) {
+        slide = settleSlide(settle.from, frameStart - settle.startMs, settle.durationMs);
+        if (slide === 0) settle = null;
       }
       if (coast) {
         const t = frameStart - coast.startMs;
@@ -783,158 +852,20 @@ export function ScoreView({
 
       const tick = secondsToTick(position, sequence);
       const playheadX = tickToX(geometry, model.bars, tick);
-      const viewWidth = viewport.clientWidth / SCALE;
-      // Cells are made from `from` to `to`, those in view and nearest to `near` first, and dropped
-      // outside `keepFrom` to `keepTo`.
-      let from: number;
-      let to: number;
-      let keepFrom: number;
-      let keepTo: number;
-      let near: number;
-      let viewFrom: number;
-      let viewTo: number;
-      let labelTick: number;
-      let shown: ScorePage | null = null;
-      let shownTailBar = -1;
-      let shownLeadBar = -1;
-      if (paged) {
-        const playIndex = pageIndexAt(pages, geometry, model.bars, tick);
-        const index = viewPage ?? playIndex;
-        const following = index === playIndex;
-        const page = pages[index];
-        if (!page || !pageEnd || !signature) {
-          raf = requestAnimationFrame(loop);
-          return;
-        }
-        const next = pages[index + 1] ?? page;
-        const lineX = Math.min(playheadX, page.end);
-        const start = pageViewStart(page, geometry, keyChangeWidths);
-        shownX = start;
-        moveTo(host, signaturePx - start * SCALE - HOST_PAD);
-        moveTo(playhead, signaturePx + (lineX - start) * SCALE);
-        if (playhead.hidden === following) playhead.hidden = !following;
-        // The first bar of the song draws its own clef and key signature.
-        const firstPage = page.start === 0;
-        if (signature.hidden !== firstPage) signature.hidden = firstPage;
-        // Accidentals of the page's first notes reach over the column, which lies under the cells.
-        // A page that starts inside a bar has the column cover the part before it instead.
-        const zIndex = page.start > geometry.x[page.firstBar]! ? '1' : '';
-        if (signature.style.zIndex !== zIndex) signature.style.zIndex = zIndex;
-        shown = page;
-        const keySharps = model.bars[page.firstBar]!.keySharps;
-        if (!firstPage && signatureKey !== keySharps) {
-          signatureKey = keySharps;
-          drawSignatures(keySharps);
-        }
-        // Only a page that ends inside a bar has cells to cut off.
-        const barEnd = geometry.x[page.lastBar]! + geometry.width[page.lastBar]!;
-        const endLeft =
-          page.end < barEnd ? `${signaturePx + (page.end - start) * SCALE}px` : '100%';
-        if (pageEnd.style.left !== endLeft) pageEnd.style.left = endLeft;
-        // Half a unit keeps out the bars that only touch the range.
-        // The bar before the page stays for the ties it draws into the page.
-        const tailBar = page.start === geometry.x[page.firstBar]! ? page.firstBar - 1 : -1;
-        from = keepFrom = (tailBar < 0 ? page.start : geometry.x[tailBar]!) + 0.5;
-        shownTailBar = tailBar;
-        shownLeadBar = start > page.start ? page.firstBar : -1;
-        to = keepTo = next.end - 0.5;
-        viewFrom = page.start + 0.5;
-        viewTo = page.end - 0.5;
-        near = following ? lineX : page.start;
-        labelTick = following ? tick : pageStartTick(page, geometry, model.bars);
-      } else {
-        let x = viewX ?? playheadX;
-        if (glide) {
-          const t = (frameStart - glide.startMs) / GLIDE_MS;
-          if (t >= 1) glide = null;
-          else x = glide.from + (playheadX - glide.from) * (1 - (1 - t) ** 3);
-        }
-        shownX = x;
-        host.style.transform = `translate3d(${viewport.clientWidth * PLAYHEAD_RATIO - x * SCALE - HOST_PAD}px, 0, 0)`;
-        playhead.style.transform = `translate3d(${(playheadX - x) * SCALE}px, 0, 0)`;
-        from = x - viewWidth * PLAYHEAD_RATIO - RENDER_MARGIN;
-        to = x + viewWidth * (1 - PLAYHEAD_RATIO) + RENDER_MARGIN;
-        keepFrom = from - viewWidth;
-        keepTo = to + viewWidth;
-        viewFrom = x - viewWidth * PLAYHEAD_RATIO;
-        viewTo = x + viewWidth * (1 - PLAYHEAD_RATIO);
-        near = x;
-        labelTick = x === playheadX ? tick : xToTick(geometry, model.bars, x);
-      }
-      setLabelKey(placements.map((p) => labelIndexAt(p.staff.labels, labelTick)).join(','));
 
       const top = viewport.getBoundingClientRect().top + pad.top * SCALE * zoom;
       const viewTop = -top / (SCALE * zoom);
       const viewBottom = (window.innerHeight - top) / (SCALE * zoom);
       const [firstRow, lastRow] = rowRange(rows, viewTop, viewBottom, 1);
       const [viewFirstRow, viewLastRow] = rowRange(rows, viewTop, viewBottom, 0);
+      const rowWindow = { firstRow, lastRow, viewFirstRow, viewLastRow };
 
-      for (const cells of [rendered, placeholders]) {
-        for (const [key, el] of cells) {
-          const bi = Math.floor(key / STAFF_KEY);
-          const si = key % STAFF_KEY;
-          const bx = geometry.x[bi]!;
-          const outside =
-            bx + geometry.width[bi]! < keepFrom ||
-            bx > keepTo ||
-            si < firstRow - 2 ||
-            si > lastRow + 2;
-          if (outside) {
-            el.remove();
-            cells.delete(key);
-          }
-        }
-      }
-      const missing: Cell[] = [];
-      model.bars.forEach((_, bi) => {
-        const bx = geometry.x[bi]!;
-        if (bx + geometry.width[bi]! < from || bx > to) return;
-        for (let si = firstRow; si <= lastRow; si += 1) {
-          if (!rendered.has(bi * STAFF_KEY + si)) missing.push([bi, si]);
-        }
-      });
-      const wanted = inDrawOrder(
-        missing,
-        geometry,
-        near,
-        // The bar before the page shows the ends of its ties.
-        paged ? from : viewFrom,
-        viewTo,
-        viewFirstRow,
-        viewLastRow,
-      );
-      for (const [bi, si] of wanted) {
-        if (performance.now() - frameStart > FRAME_BUDGET_MS) break;
-        renderCell(bi, si);
-      }
-      const placeholderStart = performance.now();
-      const bare = wanted.filter(([bi, si]) => {
-        const key = bi * STAFF_KEY + si;
-        return !rendered.has(key) && !placeholders.has(key);
-      });
-      for (const [bi, si] of cellsInView(
-        bare,
-        geometry,
-        viewFrom,
-        viewTo,
-        viewFirstRow,
-        viewLastRow,
-      )) {
-        if (performance.now() - placeholderStart > PLACEHOLDER_BUDGET_MS) break;
-        renderPlaceholder(bi, si);
-      }
-      if (shown) {
-        // Hidden rather than covered: a cell paints its accidentals and ties outside its box.
-        for (const cells of [rendered, placeholders]) {
-          for (const [key, el] of cells) {
-            const bi = Math.floor(key / STAFF_KEY);
-            const tail = bi === shownTailBar;
-            const visibility = bi < shown.firstBar || bi > shown.lastBar ? 'hidden' : '';
-            if (el.style.visibility !== visibility) el.style.visibility = visibility;
-            el.classList.toggle('score-view-cell--tail', tail);
-            el.classList.toggle('score-view-cell--lead', bi === shownLeadBar);
-          }
-        }
+      const drawEnd = frameStart + FRAME_BUDGET_MS;
+      const labelTick = strip
+        ? showStrip(frameStart, tick, playheadX, rowWindow, drawEnd)
+        : showSheets(playing, tick, playheadX, rowWindow, drawEnd);
+      if (labelTick !== null) {
+        setLabelKey(placements.map((p) => labelIndexAt(p.staff.labels, labelTick)).join(','));
       }
       raf = requestAnimationFrame(loop);
     };
@@ -952,9 +883,8 @@ export function ScoreView({
       viewport.removeEventListener('touchcancel', onTouchCancel);
       delete viewport.dataset.dragging;
       delete viewport.dataset.playing;
-      playhead.hidden = false;
-      host.replaceChildren();
-      signature?.replaceChildren();
+      host?.replaceChildren();
+      sheetsHost?.replaceChildren();
     };
   }, [
     model,
@@ -969,6 +899,7 @@ export function ScoreView({
     sequence,
     paged,
     signaturePx,
+    viewportWidth,
     keyChangeWidths,
     zoom,
   ]);
@@ -1005,29 +936,27 @@ export function ScoreView({
           aria-label={title ? `${title} の譜面` : '譜面'}
           style={{ left: LABEL_WIDTH }}
         >
-          {paged && (
-            <div
-              className="score-view-signature"
-              ref={signatureRef}
-              style={{ width: signaturePx }}
-            />
+          {paged ? (
+            <div className="score-view-sheets" ref={sheetsRef} />
+          ) : (
+            <>
+              <div
+                className="score-view-svg"
+                ref={hostRef}
+                // A label in the last bar can run any distance past the end of the score, so the
+                // host reaches as far beyond it as the viewport can show.
+                style={{
+                  width: `calc(${geometry.total * SCALE + HOST_PAD}px + ${100 / zoom}vw)`,
+                  height,
+                }}
+              />
+              <div
+                className="score-view-playhead"
+                ref={playheadRef}
+                style={{ left: `${PLAYHEAD_RATIO * 100}%` }}
+              />
+            </>
           )}
-          <div
-            className="score-view-svg"
-            ref={hostRef}
-            // A label in the last bar can run any distance past the end of the score, so the host
-            // reaches as far beyond it as the viewport can show.
-            style={{
-              width: `calc(${geometry.total * SCALE + HOST_PAD}px + ${100 / zoom}vw)`,
-              height,
-            }}
-          />
-          {paged && <div className="score-view-page-end" ref={pageEndRef} />}
-          <div
-            className="score-view-playhead"
-            ref={playheadRef}
-            style={{ left: paged ? 0 : `${PLAYHEAD_RATIO * 100}%` }}
-          />
         </div>
       </div>
     </div>

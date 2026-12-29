@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { releaseVelocity } from '../momentum.ts';
 import { buildGeometry, LEFT_PAD } from './geometry.ts';
 import type { BarGeometry } from './geometry.ts';
 import type { ScoreBar } from './bars.ts';
@@ -6,10 +7,13 @@ import type { ScoreModel } from './notation.ts';
 import {
   buildScorePages,
   createWheelPager,
-  dragTurn,
+  dragAxis,
+  dragSlide,
   pageIndexAt,
   pageStartTick,
   pageViewStart,
+  releaseTurn,
+  settleSlide,
   turnPage,
   wheelTurn,
 } from './pages.ts';
@@ -217,19 +221,72 @@ describe('wheelTurn', () => {
   });
 });
 
-describe('dragTurn', () => {
-  test('turns forward on a drag to the left and back on a drag to the right', () => {
-    expect(dragTurn(-120, 10)).toBe(1);
-    expect(dragTurn(50, 0)).toBe(-1);
+describe('dragAxis', () => {
+  test('is horizontal only when the sideways move is larger', () => {
+    expect(dragAxis(-6, 2)).toBe('x');
+    expect(dragAxis(6, 5)).toBe('x');
+    expect(dragAxis(5, 5)).toBe('y');
+    expect(dragAxis(3, -8)).toBe('y');
+  });
+});
+
+describe('dragSlide', () => {
+  test('follows the drag up to one page', () => {
+    expect(dragSlide(-300, 800, true, true)).toBe(-300);
+    expect(dragSlide(300, 800, true, true)).toBe(300);
+    expect(dragSlide(-1000, 800, true, true)).toBe(-800);
+    expect(dragSlide(1000, 800, true, true)).toBe(800);
   });
 
-  test('ignores a short drag', () => {
-    expect(dragTurn(-49, 0)).toBe(0);
+  test('gives a little where there is no page to turn to', () => {
+    expect(dragSlide(100, 800, false, true)).toBe(20);
+    expect(dragSlide(1000, 800, false, true)).toBe(40);
+    expect(dragSlide(-100, 800, true, false)).toBe(-20);
+    expect(dragSlide(-1000, 800, true, false)).toBe(-40);
+    expect(dragSlide(-100, 800, false, true)).toBe(-100);
+  });
+});
+
+describe('releaseTurn', () => {
+  test('turns a slow release past a quarter of the page', () => {
+    expect(releaseTurn(-200, 0, 800, true, true)).toBe(1);
+    expect(releaseTurn(200, 0, 800, true, true)).toBe(-1);
+    expect(releaseTurn(-199, 0, 800, true, true)).toBe(0);
+    expect(releaseTurn(-200, 0.29, 800, true, true)).toBe(1);
   });
 
-  test('ignores a mostly vertical drag that drifts sideways', () => {
-    expect(dragTurn(-60, 200)).toBe(0);
-    expect(dragTurn(60, -60)).toBe(0);
+  test('turns a flick at any distance', () => {
+    expect(releaseTurn(-20, -0.3, 800, true, true)).toBe(1);
+    expect(releaseTurn(20, 0.3, 800, true, true)).toBe(-1);
+  });
+
+  test('goes back on a flick the other way', () => {
+    expect(releaseTurn(-600, 0.3, 800, true, true)).toBe(0);
+    expect(releaseTurn(600, -0.3, 800, true, true)).toBe(0);
+  });
+
+  test('ignores a flick that rested before the release', () => {
+    const samples = [
+      { t: 0, x: 60, y: 0 },
+      { t: 50, x: 0, y: 0 },
+    ];
+    expect(releaseTurn(-60, releaseVelocity(samples, 60).vx, 800, true, true)).toBe(1);
+    expect(releaseTurn(-60, releaseVelocity(samples, 101).vx, 800, true, true)).toBe(0);
+  });
+
+  test('stays where there is no page to turn to', () => {
+    expect(releaseTurn(40, 1, 100, false, true)).toBe(0);
+    expect(releaseTurn(-40, -1, 100, true, false)).toBe(0);
+    expect(releaseTurn(0, -1, 800, true, true)).toBe(0);
+  });
+});
+
+describe('settleSlide', () => {
+  test('slows down to rest at zero', () => {
+    expect(settleSlide(-400, 0, 200)).toBe(-400);
+    expect(settleSlide(-400, 100, 200)).toBe(-50);
+    expect(settleSlide(-400, 200, 200)).toBe(0);
+    expect(settleSlide(400, 500, 200)).toBe(0);
   });
 });
 

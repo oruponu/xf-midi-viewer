@@ -87,8 +87,6 @@ export function turnPage(pages: readonly ScorePage[], index: number, direction: 
   return Math.min(pages.length - 1, Math.max(0, index + direction));
 }
 
-const DRAG_TURN_PX = 50;
-
 // A vertical scroll on a trackpad drifts sideways, so only a mostly horizontal wheel turns a page.
 export function wheelTurn(deltaX: number, deltaY: number, shiftKey: boolean): 1 | -1 | 0 {
   const delta =
@@ -96,9 +94,43 @@ export function wheelTurn(deltaX: number, deltaY: number, shiftKey: boolean): 1 
   return delta === 0 ? 0 : delta > 0 ? 1 : -1;
 }
 
-export function dragTurn(dx: number, dy: number): 1 | -1 | 0 {
-  if (Math.abs(dx) < DRAG_TURN_PX || Math.abs(dx) <= Math.abs(dy)) return 0;
-  return dx < 0 ? 1 : -1;
+export function dragAxis(dx: number, dy: number): 'x' | 'y' {
+  return Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+}
+
+const NO_PAGE_FOLLOW = 1 / 5;
+const NO_PAGE_MAX_PX = 40;
+
+export function dragSlide(dx: number, width: number, hasPrev: boolean, hasNext: boolean): number {
+  const hasPage = dx < 0 ? hasNext : hasPrev;
+  const distance = hasPage
+    ? Math.min(Math.abs(dx), width)
+    : Math.min(Math.abs(dx) * NO_PAGE_FOLLOW, NO_PAGE_MAX_PX);
+  return dx < 0 ? -distance : distance;
+}
+
+const FLICK_PX_PER_MS = 0.3;
+const TURN_DISTANCE = 1 / 4;
+
+export function releaseTurn(
+  slide: number,
+  vx: number,
+  width: number,
+  hasPrev: boolean,
+  hasNext: boolean,
+): 1 | -1 | 0 {
+  if (slide === 0 || !(slide < 0 ? hasNext : hasPrev)) return 0;
+  const turns =
+    Math.abs(vx) >= FLICK_PX_PER_MS
+      ? vx < 0 === slide < 0
+      : Math.abs(slide) >= width * TURN_DISTANCE;
+  if (!turns) return 0;
+  return slide < 0 ? 1 : -1;
+}
+
+export function settleSlide(from: number, elapsedMs: number, durationMs: number): number {
+  if (elapsedMs >= durationMs) return 0;
+  return from * (1 - elapsedMs / durationMs) ** 3;
 }
 
 const WHEEL_GESTURE_GAP_MS = 300;

@@ -2957,6 +2957,11 @@
   user-select: none;
 }
 
+/* Touch events go to the element first touched, and stop if a redraw removes it. */
+.score-view-viewport * {
+  pointer-events: none;
+}
+
 .score-view-viewport[data-playing] {
   cursor: default;
 }
@@ -2972,6 +2977,55 @@
   /* Anything painted outside this box makes Chrome rebuild its layers on every frame. */
   overflow: clip;
   will-change: transform;
+}
+
+.score-view-sheets {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  background: var(--surface);
+}
+
+.score-view-sheet {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  background: var(--bg);
+  will-change: transform;
+}
+
+/* Keeps the marks' z-index inside, so a raised signature column still covers them. */
+.score-view-sheet-cells {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+}
+
+.score-view-sheet-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 4;
+  box-sizing: border-box;
+  width: 16px;
+  border-left: 1px solid color-mix(in srgb, var(--text) 50%, var(--border));
+  background: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--text-h) 20%, transparent),
+    transparent
+  );
+  will-change: transform;
+}
+
+.score-view-sheet-edge[data-side='left'] {
+  border-right: 1px solid color-mix(in srgb, var(--text) 50%, var(--border));
+  border-left: none;
+  background: linear-gradient(
+    to left,
+    color-mix(in srgb, var(--text-h) 20%, transparent),
+    transparent
+  );
 }
 
 .score-view-playhead {
