@@ -524,15 +524,14 @@ export function ScoreView({
     const startDrag = (
       id: number,
       source: DragSource,
-      clientX: number,
-      clientY: number,
+      press: MotionSample,
       clickable = coast === null && settle === null,
     ) => {
       drag = {
         id,
         source,
-        press: { t: performance.now(), x: clientX, y: clientY },
-        lastClientY: clientY,
+        press,
+        lastClientY: press.y,
         startX: viewX ?? shownX,
         axis: null,
         cancelled: false,
@@ -543,13 +542,12 @@ export function ScoreView({
       finishSettle();
     };
 
-    const moveDrag = (clientX: number, clientY: number) => {
+    const moveDrag = (sample: MotionSample) => {
       if (!drag) return;
-      const now = performance.now();
-      drag.samples.push({ t: now, x: clientX, y: clientY });
-      while (now - drag.samples[0]!.t > SAMPLE_WINDOW_MS) drag.samples.shift();
-      const dx = clientX - drag.press.x;
-      const dy = clientY - drag.press.y;
+      drag.samples.push(sample);
+      while (sample.t - drag.samples[0]!.t > SAMPLE_WINDOW_MS) drag.samples.shift();
+      const dx = sample.x - drag.press.x;
+      const dy = sample.y - drag.press.y;
       if (!drag.axis) {
         if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
         drag.axis = paged && !isPlaying() ? dragAxis(dx, dy) : 'y';
@@ -563,28 +561,31 @@ export function ScoreView({
       }
       // The browser already pans the page for touch and pen.
       if (drag.source === 'mouse') {
-        window.scrollBy(0, drag.lastClientY - clientY);
-        drag.lastClientY = clientY;
+        window.scrollBy(0, drag.lastClientY - sample.y);
+        drag.lastClientY = sample.y;
       }
       if (isPlaying() || paged) return;
       scrollTo(drag.startX - dx / (SCALE * zoom));
     };
 
-    const startCoast = (samples: readonly MotionSample[], source: DragSource) => {
+    const startCoast = (
+      samples: readonly MotionSample[],
+      releasedAt: number,
+      source: DragSource,
+    ) => {
       if (reducedMotion()) return;
-      const now = performance.now();
-      const v = releaseVelocity(samples, now);
+      const v = releaseVelocity(samples, releasedAt);
       const vx = isPlaying() || paged ? 0 : v.vx;
       const vy = source === 'mouse' ? v.vy : 0;
       if (Math.hypot(vx, vy) < COAST_START_SPEED) return;
-      coast = { startMs: now, vx, vy, fromX: viewX ?? shownX, scrolledY: 0 };
+      coast = { startMs: performance.now(), vx, vy, fromX: viewX ?? shownX, scrolledY: 0 };
     };
 
-    const releaseSheet = (samples: readonly MotionSample[]) => {
+    const releaseSheet = (samples: readonly MotionSample[], releasedAt: number) => {
       const index = shownPage();
       const direction = releaseTurn(
         slide * zoom,
-        releaseVelocity(samples, performance.now()).vx,
+        releaseVelocity(samples, releasedAt).vx,
         viewportWidth * zoom,
         index > 0,
         index < pages.length - 1,
@@ -593,17 +594,17 @@ export function ScoreView({
       else turn(direction, SETTLE_MS);
     };
 
-    const finishDrag = (clientX: number) => {
+    const finishDrag = ({ t, x: clientX }: MotionSample) => {
       if (!drag) return;
       const { axis, cancelled, clickable, press, samples, source } = drag;
       endDrag();
       if (axis === 'x') {
         // A quick flick can send a single move, which has no speed without the press.
-        if (!cancelled) releaseSheet(samples.length > 1 ? samples : [press, ...samples]);
+        if (!cancelled) releaseSheet(samples.length > 1 ? samples : [press, ...samples], t);
         return;
       }
       if (axis === 'y') {
-        startCoast(samples, source);
+        startCoast(samples, t, source);
         return;
       }
       if (!clickable || isPlaying()) return;
@@ -627,18 +628,24 @@ export function ScoreView({
       glide = paged || reducedMotion() ? null : { from, startMs: performance.now() };
     };
 
+    // The event's own time: handlers run late while a new page is being drawn.
+    const sampleOf = (e: Event, at: { clientX: number; clientY: number }): MotionSample => ({
+      t: e.timeStamp,
+      x: at.clientX,
+      y: at.clientY,
+    });
     const onPointerDown = (e: PointerEvent) => {
       if (e.pointerType === 'touch' || e.button !== 0 || drag) return;
-      startDrag(e.pointerId, e.pointerType === 'pen' ? 'pen' : 'mouse', e.clientX, e.clientY);
+      startDrag(e.pointerId, e.pointerType === 'pen' ? 'pen' : 'mouse', sampleOf(e, e));
       viewport.setPointerCapture(e.pointerId);
     };
     const isPointerDrag = (e: PointerEvent) =>
       drag !== null && drag.source !== 'touch' && drag.id === e.pointerId;
     const onPointerMove = (e: PointerEvent) => {
-      if (isPointerDrag(e)) moveDrag(e.clientX, e.clientY);
+      if (isPointerDrag(e)) moveDrag(sampleOf(e, e));
     };
     const onPointerUp = (e: PointerEvent) => {
-      if (isPointerDrag(e)) finishDrag(e.clientX);
+      if (isPointerDrag(e)) finishDrag(sampleOf(e, e));
     };
     const onPointerCancel = (e: PointerEvent) => {
       if (isPointerDrag(e)) cancelDrag();
@@ -660,19 +667,19 @@ export function ScoreView({
       const t = e.changedTouches[0];
       if (!t) return;
       if (!drag) {
-        startDrag(t.identifier, 'touch', t.clientX, t.clientY);
+        startDrag(t.identifier, 'touch', sampleOf(e, t));
       } else if (drag.source === 'pen' && !drag.axis) {
         // iOS also sends touch events for a pencil, which keep coming while the page scrolls.
-        startDrag(t.identifier, 'touch', t.clientX, t.clientY, drag.clickable);
+        startDrag(t.identifier, 'touch', sampleOf(e, t), drag.clickable);
       }
     };
     const onTouchMove = (e: TouchEvent) => {
       const t = draggedTouch(e.touches);
-      if (t) moveDrag(t.clientX, t.clientY);
+      if (t) moveDrag(sampleOf(e, t));
     };
     const onTouchEnd = (e: TouchEvent) => {
       const t = draggedTouch(e.changedTouches);
-      if (t) finishDrag(t.clientX);
+      if (t) finishDrag(sampleOf(e, t));
     };
     const onTouchCancel = (e: TouchEvent) => {
       if (draggedTouch(e.changedTouches)) cancelDrag();
