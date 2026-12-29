@@ -42,12 +42,8 @@ import {
   SAMPLE_WINDOW_MS,
 } from '../lib/momentum.ts';
 import type { MotionSample } from '../lib/momentum.ts';
-import { cellsInView, inDrawOrder } from '../lib/score/cells.ts';
-import type { Cell } from '../lib/score/cells.ts';
 import {
-  drawCell,
   drawSignature,
-  drawStaffPlaceholder,
   measureKeyChange,
   measurePrefix,
   measureSignature,
@@ -57,8 +53,10 @@ import {
   STAFF_GAP,
   TOP,
 } from './scoreCell.ts';
-import { CHORD_BAND_PX, CHORD_GAP_PX, chordElement, measureChords } from './scoreChords.ts';
-import { LYRIC_BAND_PX, LYRIC_GAP_PX, lyricElement, measureLyrics } from './scoreLyrics.ts';
+import { createCellLayer, HOST_PAD } from './scoreCellLayer.ts';
+import type { CellRange } from './scoreCellLayer.ts';
+import { CHORD_BAND_PX, CHORD_GAP_PX, measureChords } from './scoreChords.ts';
+import { LYRIC_BAND_PX, LYRIC_GAP_PX, measureLyrics } from './scoreLyrics.ts';
 
 const LABEL_WIDTH = 120;
 const PLAYHEAD_RATIO = 0.25;
@@ -72,13 +70,6 @@ const ROOM_ABOVE = TOP + STAFF_CENTER - HALF_STAFF;
 const ROOM_BELOW = STAFF_GAP - STAFF_CENTER - HALF_STAFF + BOTTOM_ROOM;
 // Extra width rendered beyond the visible area on each side, in score units.
 const RENDER_MARGIN = 200;
-// The brace of a grand staff reaches about 8px left of the first cell. The host clips what it
-// paints, so the cells start this far inside it, in CSS pixels.
-const HOST_PAD = 12;
-// Cells are keyed as bar * STAFF_KEY + staff.
-const STAFF_KEY = 1000;
-// How far before the barline the end of a tie into the next page starts, in score units.
-const TIE_IN_LENGTH = 12;
 // A barline is drawn right of its x, so the last one on a page needs this room past its bar.
 const BARLINE_WIDTH = 1;
 const DRAG_THRESHOLD_PX = 5;
@@ -131,30 +122,6 @@ function labelPlacements(staves: readonly ScoreStaff[]): LabelPlacement[] {
     else out.push({ staff, first: si, count: 1 });
   });
   return out;
-}
-
-// A tie into the next bar is one path from the cell of the bar it starts in. Its thin end is all
-// that reaches past the barline, so a page that starts with the next bar shows a short copy instead.
-function addTieEnds(cell: HTMLElement, width: number, nextKeyChange: number): void {
-  for (const tie of cell.querySelectorAll<SVGPathElement>('.vf-stavetie path')) {
-    const n = tie
-      .getAttribute('d')
-      ?.match(/-?\d+(\.\d+)?/g)
-      ?.map(Number);
-    if (!n || n.length < 8) continue;
-    const [x1, y, over, x2, under] = [n[0]!, n[1]!, n[3]!, n[4]!, n[7]!];
-    if (x2 <= width + 1) continue;
-    const from = Math.max(x1, width + nextKeyChange - TIE_IN_LENGTH);
-    const mid = (from + x2) / 2;
-    const bend = (to: number) => y + (to - y) * 0.6;
-    const end = tie.cloneNode() as SVGPathElement;
-    end.setAttribute(
-      'd',
-      `M${from} ${y}Q${mid} ${bend(over)},${x2} ${y}Q${mid} ${bend(under)},${from} ${y}Z`,
-    );
-    end.classList.add('score-view-tie-in');
-    tie.after(end);
-  }
 }
 
 function labelIndexAt(labels: readonly NamedTick[], tick: number): number {
@@ -414,7 +381,19 @@ export function ScoreView({
     const signature = signatureRef.current;
     if (!host || !viewport || !playhead) return;
     host.replaceChildren();
-    const rendered = new Map<number, HTMLElement>();
+    const cells = createCellLayer(
+      host,
+      {
+        model,
+        geometry,
+        rows,
+        padTop: pad.top,
+        lyrics: lyricLayout.byStaff,
+        chords: chordLayout.byBar,
+        keyChangeWidths: paged ? keyChangeWidths : null,
+      },
+      HOST_PAD,
+    );
     let raf = 0;
     const minX = tickToX(geometry, model.bars, 0);
     const maxX = tickToX(geometry, model.bars, Infinity);
@@ -670,81 +649,6 @@ export function ScoreView({
     viewport.addEventListener('touchend', onTouchEnd);
     viewport.addEventListener('touchcancel', onTouchCancel);
 
-    const cellElement = (bi: number, si: number) => {
-      const div = document.createElement('div');
-      const width = geometry.width[bi]!;
-      const renderer = new Renderer(div, Renderer.Backends.SVG);
-      renderer.resize(width * SCALE, STAFF_GAP * SCALE);
-      const ctx = renderer.getContext();
-      ctx.scale(SCALE, SCALE);
-      div.className = 'score-view-cell';
-      div.style.width = `${width * SCALE}px`;
-      div.style.height = `${STAFF_GAP * SCALE}px`;
-      div.style.left = `${geometry.x[bi]! * SCALE + HOST_PAD}px`;
-      div.style.top = `${(pad.top + rows.tops[si]!) * SCALE}px`;
-      return { div, ctx };
-    };
-
-    const markLeadBarline = (div: HTMLElement, bi: number) => {
-      const keyChange = keyChangeWidths[bi]!;
-      const barline = keyChange > 0 ? div.querySelector<SVGElement>('.vf-stavebarline') : null;
-      if (barline) {
-        barline.classList.add('score-view-lead-barline');
-        barline.style.setProperty('--key-change', `${keyChange}px`);
-      }
-    };
-
-    const placeholders = new Map<number, HTMLElement>();
-    const renderPlaceholder = (bi: number, si: number) => {
-      const { div, ctx } = cellElement(bi, si);
-      drawStaffPlaceholder(ctx, model, bi, si, geometry);
-      if (paged) markLeadBarline(div, bi);
-      host.appendChild(div);
-      placeholders.set(bi * STAFF_KEY + si, div);
-    };
-
-    const renderCell = (bi: number, si: number) => {
-      const { div, ctx } = cellElement(bi, si);
-      const width = geometry.width[bi]!;
-      if (drawCell(ctx, model, bi, si, geometry)) div.classList.add('score-view-cell--mark');
-      const lyrics = lyricLayout.byStaff.get(si)?.get(bi);
-      const lyricTop = rows.lyricTops[si];
-      if (lyrics && lyricTop != null) {
-        const band = document.createElement('div');
-        band.className = 'score-view-lyrics';
-        band.style.top = `${(lyricTop - rows.tops[si]!) * SCALE}px`;
-        band.style.height = `${LYRIC_BAND_PX}px`;
-        for (const lyric of lyrics) {
-          const el = lyricElement(lyric.syllable);
-          el.style.left = `${(lyric.x - geometry.x[bi]!) * SCALE}px`;
-          band.appendChild(el);
-        }
-        div.appendChild(band);
-      }
-      const barChords = si === 0 ? chordLayout.byBar.get(bi) : undefined;
-      if (barChords) {
-        const band = document.createElement('div');
-        band.className = 'score-view-chords';
-        band.style.top = `${-(pad.top + rows.tops[0]!) * SCALE}px`;
-        band.style.height = `${CHORD_BAND_PX}px`;
-        for (const chord of barChords) {
-          const el = chordElement(chord.label);
-          el.style.left = `${(chord.x - geometry.x[bi]!) * SCALE}px`;
-          band.appendChild(el);
-        }
-        div.appendChild(band);
-      }
-      if (paged) {
-        addTieEnds(div, width, keyChangeWidths[bi + 1] ?? 0);
-        markLeadBarline(div, bi);
-      }
-      const key = bi * STAFF_KEY + si;
-      host.appendChild(div);
-      rendered.set(key, div);
-      placeholders.get(key)?.remove();
-      placeholders.delete(key);
-    };
-
     const loop = () => {
       const frameStart = performance.now();
       const position = scheduler.getPosition();
@@ -784,15 +688,10 @@ export function ScoreView({
       const tick = secondsToTick(position, sequence);
       const playheadX = tickToX(geometry, model.bars, tick);
       const viewWidth = viewport.clientWidth / SCALE;
-      // Cells are made from `from` to `to`, those in view and nearest to `near` first, and dropped
-      // outside `keepFrom` to `keepTo`.
-      let from: number;
-      let to: number;
-      let keepFrom: number;
-      let keepTo: number;
-      let near: number;
-      let viewFrom: number;
-      let viewTo: number;
+      let span: Pick<
+        CellRange,
+        'from' | 'to' | 'keepFrom' | 'keepTo' | 'viewFrom' | 'viewTo' | 'near'
+      >;
       let labelTick: number;
       let shown: ScorePage | null = null;
       let shownTailBar = -1;
@@ -834,13 +733,19 @@ export function ScoreView({
         // Half a unit keeps out the bars that only touch the range.
         // The bar before the page stays for the ties it draws into the page.
         const tailBar = page.start === geometry.x[page.firstBar]! ? page.firstBar - 1 : -1;
-        from = keepFrom = (tailBar < 0 ? page.start : geometry.x[tailBar]!) + 0.5;
+        const from = (tailBar < 0 ? page.start : geometry.x[tailBar]!) + 0.5;
         shownTailBar = tailBar;
         shownLeadBar = start > page.start ? page.firstBar : -1;
-        to = keepTo = next.end - 0.5;
-        viewFrom = page.start + 0.5;
-        viewTo = page.end - 0.5;
-        near = following ? lineX : page.start;
+        const to = next.end - 0.5;
+        span = {
+          from,
+          to,
+          keepFrom: from,
+          keepTo: to,
+          viewFrom: from,
+          viewTo: page.end - 0.5,
+          near: following ? lineX : page.start,
+        };
         labelTick = following ? tick : pageStartTick(page, geometry, model.bars);
       } else {
         let x = viewX ?? playheadX;
@@ -852,13 +757,19 @@ export function ScoreView({
         shownX = x;
         host.style.transform = `translate3d(${viewport.clientWidth * PLAYHEAD_RATIO - x * SCALE - HOST_PAD}px, 0, 0)`;
         playhead.style.transform = `translate3d(${(playheadX - x) * SCALE}px, 0, 0)`;
-        from = x - viewWidth * PLAYHEAD_RATIO - RENDER_MARGIN;
-        to = x + viewWidth * (1 - PLAYHEAD_RATIO) + RENDER_MARGIN;
-        keepFrom = from - viewWidth;
-        keepTo = to + viewWidth;
-        viewFrom = x - viewWidth * PLAYHEAD_RATIO;
-        viewTo = x + viewWidth * (1 - PLAYHEAD_RATIO);
-        near = x;
+        const viewFrom = x - viewWidth * PLAYHEAD_RATIO;
+        const viewTo = x + viewWidth * (1 - PLAYHEAD_RATIO);
+        const from = viewFrom - RENDER_MARGIN;
+        const to = viewTo + RENDER_MARGIN;
+        span = {
+          from,
+          to,
+          keepFrom: from - viewWidth,
+          keepTo: to + viewWidth,
+          viewFrom,
+          viewTo,
+          near: x,
+        };
         labelTick = x === playheadX ? tick : xToTick(geometry, model.bars, x);
       }
       setLabelKey(placements.map((p) => labelIndexAt(p.staff.labels, labelTick)).join(','));
@@ -869,72 +780,21 @@ export function ScoreView({
       const [firstRow, lastRow] = rowRange(rows, viewTop, viewBottom, 1);
       const [viewFirstRow, viewLastRow] = rowRange(rows, viewTop, viewBottom, 0);
 
-      for (const cells of [rendered, placeholders]) {
-        for (const [key, el] of cells) {
-          const bi = Math.floor(key / STAFF_KEY);
-          const si = key % STAFF_KEY;
-          const bx = geometry.x[bi]!;
-          const outside =
-            bx + geometry.width[bi]! < keepFrom ||
-            bx > keepTo ||
-            si < firstRow - 2 ||
-            si > lastRow + 2;
-          if (outside) {
-            el.remove();
-            cells.delete(key);
-          }
-        }
-      }
-      const missing: Cell[] = [];
-      model.bars.forEach((_, bi) => {
-        const bx = geometry.x[bi]!;
-        if (bx + geometry.width[bi]! < from || bx > to) return;
-        for (let si = firstRow; si <= lastRow; si += 1) {
-          if (!rendered.has(bi * STAFF_KEY + si)) missing.push([bi, si]);
-        }
-      });
-      const wanted = inDrawOrder(
-        missing,
-        geometry,
-        near,
-        // The bar before the page shows the ends of its ties.
-        paged ? from : viewFrom,
-        viewTo,
-        viewFirstRow,
-        viewLastRow,
-      );
-      for (const [bi, si] of wanted) {
-        if (performance.now() - frameStart > FRAME_BUDGET_MS) break;
-        renderCell(bi, si);
-      }
-      const placeholderStart = performance.now();
-      const bare = wanted.filter(([bi, si]) => {
-        const key = bi * STAFF_KEY + si;
-        return !rendered.has(key) && !placeholders.has(key);
-      });
-      for (const [bi, si] of cellsInView(
-        bare,
-        geometry,
-        viewFrom,
-        viewTo,
-        viewFirstRow,
-        viewLastRow,
-      )) {
-        if (performance.now() - placeholderStart > PLACEHOLDER_BUDGET_MS) break;
-        renderPlaceholder(bi, si);
-      }
+      const range = { ...span, firstRow, lastRow, viewFirstRow, viewLastRow };
+      cells.prune(range);
+      const drawEnd = frameStart + FRAME_BUDGET_MS;
+      cells.drawInView(range, drawEnd);
+      cells.drawRest(range, drawEnd);
+      cells.drawPlaceholders(range, performance.now() + PLACEHOLDER_BUDGET_MS);
       if (shown) {
+        const { firstBar, lastBar } = shown;
         // Hidden rather than covered: a cell paints its accidentals and ties outside its box.
-        for (const cells of [rendered, placeholders]) {
-          for (const [key, el] of cells) {
-            const bi = Math.floor(key / STAFF_KEY);
-            const tail = bi === shownTailBar;
-            const visibility = bi < shown.firstBar || bi > shown.lastBar ? 'hidden' : '';
-            if (el.style.visibility !== visibility) el.style.visibility = visibility;
-            el.classList.toggle('score-view-cell--tail', tail);
-            el.classList.toggle('score-view-cell--lead', bi === shownLeadBar);
-          }
-        }
+        cells.forEach((bi, el) => {
+          const visibility = bi < firstBar || bi > lastBar ? 'hidden' : '';
+          if (el.style.visibility !== visibility) el.style.visibility = visibility;
+          el.classList.toggle('score-view-cell--tail', bi === shownTailBar);
+          el.classList.toggle('score-view-cell--lead', bi === shownLeadBar);
+        });
       }
       raf = requestAnimationFrame(loop);
     };
