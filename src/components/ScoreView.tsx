@@ -24,10 +24,13 @@ import { buildScoreModel } from '../lib/score/notation.ts';
 import type { NamedTick, ScoreStaff } from '../lib/score/notation.ts';
 import {
   createWheelPager,
-  dragTurn,
+  dragAxis,
+  dragSlide,
   pageIndexAt,
   pageStartTick,
   pageViewStart,
+  releaseTurn,
+  settleSlide,
   turnPage,
   wheelTurn,
 } from '../lib/score/pages.ts';
@@ -75,6 +78,7 @@ const BARLINE_WIDTH = 1;
 const DRAG_THRESHOLD_PX = 5;
 const WHEEL_LINE_PX = 16;
 const GLIDE_MS = 250;
+const SETTLE_MS = 200;
 // In client pixels per millisecond.
 const COAST_START_SPEED = 0.1;
 const COAST_STOP_SPEED = 0.02;
@@ -399,6 +403,10 @@ export function ScoreView({
       sheetsHost &&
       createSheetFactory(sheetsHost, { ...context, keyChangeWidths, pages, signaturePx });
     const sheets = new Map<number, ScoreSheet>();
+    const sheetEdge = document.createElement('div');
+    sheetEdge.className = 'score-view-sheet-edge';
+    sheetEdge.hidden = true;
+    sheetsHost?.appendChild(sheetEdge);
     let raf = 0;
     const minX = tickToX(geometry, model.bars, 0);
     const maxX = tickToX(geometry, model.bars, Infinity);
@@ -409,17 +417,23 @@ export function ScoreView({
     let lastPosition = scheduler.getPosition();
     // The page shown while paged through by hand; null follows playback.
     let viewPage: number | null = null;
+    // How far the sheets are from rest, in the view's own pixels: below 0 the shown page has slid
+    // left off the next one, above 0 the previous page has come in over it.
+    let slide = 0;
+    let settle: { from: number; startMs: number; durationMs: number } | null = null;
     const wheelPager = createWheelPager();
     let glide: { from: number; startMs: number } | null = null;
     let drag: {
       id: number;
       source: DragSource;
-      startClientX: number;
-      startClientY: number;
+      press: MotionSample;
       lastClientY: number;
       startX: number;
-      moved: boolean;
-      // A press that stops a coast only stops it.
+      // Null until the pointer has moved; x turns the page, y does everything else.
+      axis: 'x' | 'y' | null;
+      // Playback or a seek took the page over.
+      cancelled: boolean;
+      // A press that stops a coast or a settling page only stops it.
       clickable: boolean;
       samples: MotionSample[];
     } | null = null;
@@ -441,8 +455,18 @@ export function ScoreView({
 
     const playheadPage = () =>
       pageIndexAt(pages, geometry, model.bars, secondsToTick(scheduler.getPosition(), sequence));
-    const turn = (direction: 1 | -1) => {
-      viewPage = turnPage(pages, viewPage ?? playheadPage(), direction);
+    const shownPage = () => viewPage ?? playheadPage();
+    const startSettle = (durationMs: number) => {
+      if (reducedMotion()) slide = 0;
+      settle = slide === 0 ? null : { from: slide, startMs: performance.now(), durationMs };
+    };
+    const turn = (direction: 1 | -1, durationMs: number) => {
+      const from = shownPage();
+      const to = turnPage(pages, from, direction);
+      if (to === from) return;
+      viewPage = to;
+      slide += direction * viewportWidth;
+      startSettle(durationMs);
     };
 
     const wheelPixels = (e: WheelEvent, delta: number, page: number) =>
@@ -468,7 +492,7 @@ export function ScoreView({
         // Shift and line or page deltas come from a mouse wheel, which turns in notches.
         const stepped = e.shiftKey || e.deltaMode !== WheelEvent.DOM_DELTA_PIXEL;
         const step = wheelPager(delta, stepped, e.timeStamp);
-        if (step !== 0) turn(step);
+        if (step !== 0 && !drag) turn(step, 0);
         return;
       }
       const horizontal = e.deltaX !== 0 ? e.deltaX : e.shiftKey ? e.deltaY : 0;
@@ -486,26 +510,32 @@ export function ScoreView({
       drag = null;
       delete viewport.dataset.dragging;
     };
+    const cancelDrag = () => {
+      endDrag();
+      startSettle(SETTLE_MS);
+    };
 
     const startDrag = (
       id: number,
       source: DragSource,
       clientX: number,
       clientY: number,
-      clickable = coast === null,
+      clickable = coast === null && settle === null,
     ) => {
       drag = {
         id,
         source,
-        startClientX: clientX,
-        startClientY: clientY,
+        press: { t: performance.now(), x: clientX, y: clientY },
         lastClientY: clientY,
         startX: viewX ?? shownX,
-        moved: false,
+        axis: null,
+        cancelled: false,
         clickable,
         samples: [],
       };
       coast = null;
+      if (settle) slide = 0;
+      settle = null;
     };
 
     const moveDrag = (clientX: number, clientY: number) => {
@@ -513,10 +543,19 @@ export function ScoreView({
       const now = performance.now();
       drag.samples.push({ t: now, x: clientX, y: clientY });
       while (now - drag.samples[0]!.t > SAMPLE_WINDOW_MS) drag.samples.shift();
-      const dx = clientX - drag.startClientX;
-      if (!drag.moved && Math.hypot(dx, clientY - drag.startClientY) < DRAG_THRESHOLD_PX) return;
-      drag.moved = true;
+      const dx = clientX - drag.press.x;
+      const dy = clientY - drag.press.y;
+      if (!drag.axis) {
+        if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+        drag.axis = paged && !isPlaying() ? dragAxis(dx, dy) : 'y';
+      }
       viewport.dataset.dragging = '';
+      if (drag.axis === 'x') {
+        if (drag.cancelled) return;
+        const index = shownPage();
+        slide = dragSlide(dx, viewportWidth * zoom, index > 0, index < pages.length - 1) / zoom;
+        return;
+      }
       // The browser already pans the page for touch and pen.
       if (drag.source === 'mouse') {
         window.scrollBy(0, drag.lastClientY - clientY);
@@ -536,13 +575,29 @@ export function ScoreView({
       coast = { startMs: now, vx, vy, fromX: viewX ?? shownX, scrolledY: 0 };
     };
 
-    const finishDrag = (clientX: number, clientY: number) => {
+    const releaseSheet = (samples: readonly MotionSample[]) => {
+      const index = shownPage();
+      const direction = releaseTurn(
+        slide * zoom,
+        releaseVelocity(samples, performance.now()).vx,
+        viewportWidth * zoom,
+        index > 0,
+        index < pages.length - 1,
+      );
+      if (direction === 0) startSettle(SETTLE_MS);
+      else turn(direction, SETTLE_MS);
+    };
+
+    const finishDrag = (clientX: number) => {
       if (!drag) return;
-      const { moved, clickable, samples, source, startClientX, startClientY } = drag;
+      const { axis, cancelled, clickable, press, samples, source } = drag;
       endDrag();
-      if (moved) {
-        const direction = dragTurn(clientX - startClientX, clientY - startClientY);
-        if (paged && !isPlaying() && direction !== 0) turn(direction);
+      if (axis === 'x') {
+        // A quick flick can send a single move, which has no speed without the press.
+        if (!cancelled) releaseSheet(samples.length > 1 ? samples : [press, ...samples]);
+        return;
+      }
+      if (axis === 'y') {
         startCoast(samples, source);
         return;
       }
@@ -550,7 +605,7 @@ export function ScoreView({
       const offset = (clientX - viewport.getBoundingClientRect().left) / zoom;
       let x: number;
       if (paged) {
-        const page = pages[viewPage ?? playheadPage()];
+        const page = pages[shownPage()];
         const start = page ? pageViewStart(page, geometry, keyChangeWidths) : 0;
         x = start + (offset - signaturePx) / SCALE;
         if (!page || x < start || x >= page.end) return;
@@ -578,10 +633,10 @@ export function ScoreView({
       if (isPointerDrag(e)) moveDrag(e.clientX, e.clientY);
     };
     const onPointerUp = (e: PointerEvent) => {
-      if (isPointerDrag(e)) finishDrag(e.clientX, e.clientY);
+      if (isPointerDrag(e)) finishDrag(e.clientX);
     };
     const onPointerCancel = (e: PointerEvent) => {
-      if (isPointerDrag(e)) endDrag();
+      if (isPointerDrag(e)) cancelDrag();
     };
 
     // Touch leaves the vertical pan to the browser and reads touch events, which keep coming while
@@ -594,14 +649,14 @@ export function ScoreView({
     const onTouchStart = (e: TouchEvent) => {
       // A second finger is a pinch, which the browser handles.
       if (e.touches.length > 1) {
-        if (drag?.source === 'touch') endDrag();
+        if (drag?.source === 'touch') cancelDrag();
         return;
       }
       const t = e.changedTouches[0];
       if (!t) return;
       if (!drag) {
         startDrag(t.identifier, 'touch', t.clientX, t.clientY);
-      } else if (drag.source === 'pen' && !drag.moved) {
+      } else if (drag.source === 'pen' && !drag.axis) {
         // iOS also sends touch events for a pencil, which keep coming while the page scrolls.
         startDrag(t.identifier, 'touch', t.clientX, t.clientY, drag.clickable);
       }
@@ -612,10 +667,10 @@ export function ScoreView({
     };
     const onTouchEnd = (e: TouchEvent) => {
       const t = draggedTouch(e.changedTouches);
-      if (t) finishDrag(t.clientX, t.clientY);
+      if (t) finishDrag(t.clientX);
     };
     const onTouchCancel = (e: TouchEvent) => {
-      if (draggedTouch(e.changedTouches)) endDrag();
+      if (draggedTouch(e.changedTouches)) cancelDrag();
     };
 
     viewport.addEventListener('wheel', onWheel, { passive: false });
@@ -676,6 +731,15 @@ export function ScoreView({
       return sheet;
     };
 
+    const showSheetEdge = (comesIn: boolean) => {
+      sheetEdge.hidden = slide === 0;
+      if (slide === 0) return;
+      const leftEdge = slide > 0 && !comesIn;
+      sheetEdge.dataset.side = leftEdge ? 'left' : 'right';
+      const x = slide < 0 ? viewportWidth + slide : slide;
+      sheetEdge.style.transform = `translate3d(${leftEdge ? `calc(${x}px - 100%)` : `${x}px`}, 0, 0)`;
+    };
+
     const showSheets = (
       playing: boolean,
       tick: number,
@@ -696,28 +760,38 @@ export function ScoreView({
       const next = sheetAt(base + 1);
       // Playback never goes back a page, but the one it has just left can stay.
       const previous = playing ? sheets.get(base - 1) : sheetAt(base - 1);
-      previous?.place(-viewportWidth, 3);
-      current.place(0, 2);
-      next?.place(0, 1);
+      const uncovered = slide === 0 ? -1 : base + (slide < 0 ? 1 : -1);
+      const comesIn = slide > 0 && base > 0;
+      // Percentages, as the viewport can grow before the sheets are laid out again.
+      previous?.place(comesIn ? `calc(${slide}px - 100%)` : '-100%', 3);
+      current.place(comesIn ? '0px' : `${slide}px`, 2);
+      // Nothing but the background shows left of the first page.
+      next?.place(slide > 0 && !comesIn ? '100%' : '0px', 1);
+      showSheetEdge(comesIn);
       for (const [index, sheet] of sheets)
         sheet.setPlayhead(index === playIndex ? playheadX : null);
 
       const following = base === playIndex;
-      const range = current.range(
-        rowWindow,
-        following ? Math.min(playheadX, page.end) : page.start,
-      );
-      current.cells.prune(range);
-      current.cells.drawInView(range, drawEnd);
-      current.cells.drawRest(range, drawEnd);
-      for (const index of [base + 1, base - 1]) {
+      const nearOf = (index: number) => {
+        const { start, end } = pages[index]!;
+        if (index === base) return following ? Math.min(playheadX, end) : start;
+        return index === uncovered ? end : start;
+      };
+      const layers = [base, base + 1, base - 1].flatMap((index) => {
         const sheet = sheets.get(index);
-        if (!sheet) continue;
-        const sheetRange = sheet.range(rowWindow, pages[index]!.start);
-        sheet.cells.prune(sheetRange);
-        if (index > base || !playing) sheet.cells.drawRest(sheetRange, drawEnd);
+        return sheet
+          ? [{ index, cells: sheet.cells, range: sheet.range(rowWindow, nearOf(index)) }]
+          : [];
+      });
+      const inView = layers.filter(({ index }) => index === base || index === uncovered);
+      for (const { cells, range } of layers) cells.prune(range);
+      for (const { cells, range } of inView) cells.drawInView(range, drawEnd);
+      for (const { index, cells, range } of layers) {
+        if (index >= base || !playing) cells.drawRest(range, drawEnd);
       }
-      current.cells.drawPlaceholders(range, performance.now() + PLACEHOLDER_BUDGET_MS);
+      for (const { cells, range } of inView) {
+        cells.drawPlaceholders(range, performance.now() + PLACEHOLDER_BUDGET_MS);
+      }
       return following ? tick : pageStartTick(page, geometry, model.bars);
     };
 
@@ -731,7 +805,14 @@ export function ScoreView({
         viewX = null;
         viewPage = null;
         glide = null;
+        slide = 0;
+        settle = null;
+        if (drag?.axis === 'x') drag.cancelled = true;
         if (coast?.vx) coast = null;
+      }
+      if (settle) {
+        slide = settleSlide(settle.from, frameStart - settle.startMs, settle.durationMs);
+        if (slide === 0) settle = null;
       }
       if (coast) {
         const t = frameStart - coast.startMs;

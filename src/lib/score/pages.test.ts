@@ -9,7 +9,6 @@ import {
   createWheelPager,
   dragAxis,
   dragSlide,
-  dragTurn,
   pageIndexAt,
   pageStartTick,
   pageViewStart,
@@ -219,22 +218,6 @@ describe('wheelTurn', () => {
     expect(wheelTurn(0, 60, true)).toBe(1);
     expect(wheelTurn(0, -60, true)).toBe(-1);
     expect(wheelTurn(0, 0, true)).toBe(0);
-  });
-});
-
-describe('dragTurn', () => {
-  test('turns forward on a drag to the left and back on a drag to the right', () => {
-    expect(dragTurn(-120, 10)).toBe(1);
-    expect(dragTurn(50, 0)).toBe(-1);
-  });
-
-  test('ignores a short drag', () => {
-    expect(dragTurn(-49, 0)).toBe(0);
-  });
-
-  test('ignores a mostly vertical drag that drifts sideways', () => {
-    expect(dragTurn(-60, 200)).toBe(0);
-    expect(dragTurn(60, -60)).toBe(0);
   });
 });
 

@@ -87,18 +87,11 @@ export function turnPage(pages: readonly ScorePage[], index: number, direction: 
   return Math.min(pages.length - 1, Math.max(0, index + direction));
 }
 
-const DRAG_TURN_PX = 50;
-
 // A vertical scroll on a trackpad drifts sideways, so only a mostly horizontal wheel turns a page.
 export function wheelTurn(deltaX: number, deltaY: number, shiftKey: boolean): 1 | -1 | 0 {
   const delta =
     deltaX === 0 && shiftKey ? deltaY : Math.abs(deltaX) > Math.abs(deltaY) ? deltaX : 0;
   return delta === 0 ? 0 : delta > 0 ? 1 : -1;
-}
-
-export function dragTurn(dx: number, dy: number): 1 | -1 | 0 {
-  if (Math.abs(dx) < DRAG_TURN_PX || Math.abs(dx) <= Math.abs(dy)) return 0;
-  return dx < 0 ? 1 : -1;
 }
 
 export function dragAxis(dx: number, dy: number): 'x' | 'y' {

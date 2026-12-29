@@ -16,8 +16,8 @@ export type RowWindow = Pick<CellRange, 'firstRow' | 'lastRow' | 'viewFirstRow' 
 export interface ScoreSheet {
   readonly cells: CellLayer;
   range(rows: RowWindow, near: number): CellRange;
-  // order is the z-index.
-  place(offsetPx: number, order: number): void;
+  // offset is a CSS length or percentage, order the z-index.
+  place(offset: string, order: number): void;
   // Score x, or null for a page without the playhead.
   setPlayhead(x: number | null): void;
   remove(): void;
@@ -103,7 +103,7 @@ export function createSheetFactory(
     // Half a unit keeps out the bars that only touch the range.
     const from = (tailBar < 0 ? page.start : geometry.x[tailBar]!) + 0.5;
     const to = page.end - 0.5;
-    let placedPx: number | null = null;
+    let placedAt: string | null = null;
     let placedOrder: number | null = null;
     let playheadX: number | null = null;
     return {
@@ -118,10 +118,10 @@ export function createSheetFactory(
         near,
         ...rowWindow,
       }),
-      place(offsetPx, order) {
-        if (offsetPx !== placedPx) {
-          placedPx = offsetPx;
-          sheet.style.transform = `translate3d(${offsetPx}px, 0, 0)`;
+      place(offset, order) {
+        if (offset !== placedAt) {
+          placedAt = offset;
+          sheet.style.transform = `translate3d(${offset}, 0, 0)`;
         }
         if (order !== placedOrder) {
           placedOrder = order;
