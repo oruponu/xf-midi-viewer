@@ -2974,6 +2974,28 @@
   will-change: transform;
 }
 
+.score-view-sheets {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  background: var(--surface);
+}
+
+.score-view-sheet {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  background: var(--bg);
+  will-change: transform;
+}
+
+/* Keeps the marks' z-index inside, so a raised signature column still covers them. */
+.score-view-sheet-cells {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+}
+
 .score-view-playhead {
   position: absolute;
   top: 0;

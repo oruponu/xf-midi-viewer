@@ -49,7 +49,6 @@ export interface CellLayer {
   drawInView(range: CellRange, until: number): void;
   drawRest(range: CellRange, until: number): void;
   drawPlaceholders(range: CellRange, until: number): void;
-  forEach(visit: (bar: number, cell: HTMLElement) => void): void;
 }
 
 // A tie into the next bar is one path from the cell of the bar it starts in. Its thin end is all
@@ -216,11 +215,6 @@ export function createCellLayer(
         ([bi, si]) => !placeholders.has(bi * STAFF_KEY + si),
       );
       drawUntil(ordered(bare, range), until, renderPlaceholder);
-    },
-    forEach(visit) {
-      for (const cells of [rendered, placeholders]) {
-        for (const [key, el] of cells) visit(Math.floor(key / STAFF_KEY), el);
-      }
     },
   };
 }

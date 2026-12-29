@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Renderer } from 'vexflow/bravura';
 import type { PlaybackScheduler } from '../lib/player/scheduler.ts';
 import type { ChannelPart } from '../lib/smf/channelVoices.ts';
 import type { KeyShiftChange } from '../lib/smf/fixedKey.ts';
@@ -43,7 +42,6 @@ import {
 } from '../lib/momentum.ts';
 import type { MotionSample } from '../lib/momentum.ts';
 import {
-  drawSignature,
   measureKeyChange,
   measurePrefix,
   measureSignature,
@@ -55,6 +53,8 @@ import {
 } from './scoreCell.ts';
 import { createCellLayer, HOST_PAD } from './scoreCellLayer.ts';
 import type { CellRange } from './scoreCellLayer.ts';
+import { createSheetFactory } from './scoreSheet.ts';
+import type { RowWindow, ScoreSheet } from './scoreSheet.ts';
 import { CHORD_BAND_PX, CHORD_GAP_PX, measureChords } from './scoreChords.ts';
 import { LYRIC_BAND_PX, LYRIC_GAP_PX, measureLyrics } from './scoreLyrics.ts';
 
@@ -369,31 +369,36 @@ export function ScoreView({
   }, [model, geometry, pageBars, shownChords, chordLabels, chordWidths]);
   const hostRef = useRef<HTMLDivElement>(null);
   const playheadRef = useRef<HTMLDivElement>(null);
-  const pageEndRef = useRef<HTMLDivElement>(null);
-  const signatureRef = useRef<HTMLDivElement>(null);
+  const sheetsRef = useRef<HTMLDivElement>(null);
   const [labelKey, setLabelKey] = useState('');
 
   useEffect(() => {
     const host = hostRef.current;
     const viewport = viewportRef.current;
     const playhead = playheadRef.current;
-    const pageEnd = pageEndRef.current;
-    const signature = signatureRef.current;
-    if (!host || !viewport || !playhead) return;
-    host.replaceChildren();
-    const cells = createCellLayer(
-      host,
-      {
-        model,
-        geometry,
-        rows,
-        padTop: pad.top,
-        lyrics: lyricLayout.byStaff,
-        chords: chordLayout.byBar,
-        keyChangeWidths: paged ? keyChangeWidths : null,
-      },
-      HOST_PAD,
-    );
+    const sheetsHost = sheetsRef.current;
+    if (!viewport) return;
+    const context = {
+      model,
+      geometry,
+      rows,
+      padTop: pad.top,
+      lyrics: lyricLayout.byStaff,
+      chords: chordLayout.byBar,
+    };
+    const pages = layout.pages ?? [];
+    const strip =
+      host && playhead
+        ? {
+            host,
+            playhead,
+            cells: createCellLayer(host, { ...context, keyChangeWidths: null }, HOST_PAD),
+          }
+        : null;
+    const makeSheet =
+      sheetsHost &&
+      createSheetFactory(sheetsHost, { ...context, keyChangeWidths, pages, signaturePx });
+    const sheets = new Map<number, ScoreSheet>();
     let raf = 0;
     const minX = tickToX(geometry, model.bars, 0);
     const maxX = tickToX(geometry, model.bars, Infinity);
@@ -402,32 +407,6 @@ export function ScoreView({
     let viewX: number | null = null;
     let shownX = minX;
     let lastPosition = scheduler.getPosition();
-    const pages = layout.pages ?? [];
-    let signatureKey: number | null = null;
-    const drawSignatures = (keySharps: number) => {
-      if (!signature) return;
-      signature.replaceChildren();
-      const width = (signaturePx - HOST_PAD) / SCALE;
-      model.staves.forEach((staff, si) => {
-        const div = document.createElement('div');
-        const renderer = new Renderer(div, Renderer.Backends.SVG);
-        renderer.resize(width * SCALE, STAFF_GAP * SCALE);
-        const ctx = renderer.getContext();
-        ctx.scale(SCALE, SCALE);
-        div.className = 'score-view-cell';
-        div.style.left = `${HOST_PAD}px`;
-        div.style.top = `${(pad.top + rows.tops[si]!) * SCALE}px`;
-        drawSignature(ctx, staff, keySharps, width);
-        signature.appendChild(div);
-      });
-    };
-    const offsets = new Map<HTMLElement, number>();
-    // A paged score stands still between page turns, so its transforms are only written on change.
-    const moveTo = (el: HTMLElement, px: number) => {
-      if (offsets.get(el) === px) return;
-      offsets.set(el, px);
-      el.style.transform = `translate3d(${px}px, 0, 0)`;
-    };
     // The page shown while paged through by hand; null follows playback.
     let viewPage: number | null = null;
     const wheelPager = createWheelPager();
@@ -649,6 +628,99 @@ export function ScoreView({
     viewport.addEventListener('touchend', onTouchEnd);
     viewport.addEventListener('touchcancel', onTouchCancel);
 
+    const showStrip = (
+      frameStart: number,
+      tick: number,
+      playheadX: number,
+      rowWindow: RowWindow,
+      drawEnd: number,
+    ): number | null => {
+      if (!strip) return null;
+      const viewWidth = viewport.clientWidth / SCALE;
+      let x = viewX ?? playheadX;
+      if (glide) {
+        const t = (frameStart - glide.startMs) / GLIDE_MS;
+        if (t >= 1) glide = null;
+        else x = glide.from + (playheadX - glide.from) * (1 - (1 - t) ** 3);
+      }
+      shownX = x;
+      strip.host.style.transform = `translate3d(${viewport.clientWidth * PLAYHEAD_RATIO - x * SCALE - HOST_PAD}px, 0, 0)`;
+      strip.playhead.style.transform = `translate3d(${(playheadX - x) * SCALE}px, 0, 0)`;
+      const viewFrom = x - viewWidth * PLAYHEAD_RATIO;
+      const viewTo = x + viewWidth * (1 - PLAYHEAD_RATIO);
+      const from = viewFrom - RENDER_MARGIN;
+      const to = viewTo + RENDER_MARGIN;
+      const range: CellRange = {
+        from,
+        to,
+        keepFrom: from - viewWidth,
+        keepTo: to + viewWidth,
+        viewFrom,
+        viewTo,
+        near: x,
+        ...rowWindow,
+      };
+      strip.cells.prune(range);
+      strip.cells.drawInView(range, drawEnd);
+      strip.cells.drawRest(range, drawEnd);
+      strip.cells.drawPlaceholders(range, performance.now() + PLACEHOLDER_BUDGET_MS);
+      return x === playheadX ? tick : xToTick(geometry, model.bars, x);
+    };
+
+    const sheetAt = (index: number) => {
+      let sheet = sheets.get(index);
+      if (!sheet && makeSheet && pages[index]) {
+        sheet = makeSheet(index);
+        sheets.set(index, sheet);
+      }
+      return sheet;
+    };
+
+    const showSheets = (
+      playing: boolean,
+      tick: number,
+      playheadX: number,
+      rowWindow: RowWindow,
+      drawEnd: number,
+    ): number | null => {
+      const playIndex = pageIndexAt(pages, geometry, model.bars, tick);
+      const base = viewPage ?? playIndex;
+      const page = pages[base];
+      const current = sheetAt(base);
+      if (!page || !current) return null;
+      for (const [index, sheet] of sheets) {
+        if (Math.abs(index - base) <= 1) continue;
+        sheet.remove();
+        sheets.delete(index);
+      }
+      const next = sheetAt(base + 1);
+      // Playback never goes back a page, but the one it has just left can stay.
+      const previous = playing ? sheets.get(base - 1) : sheetAt(base - 1);
+      previous?.place(-viewportWidth, 3);
+      current.place(0, 2);
+      next?.place(0, 1);
+      for (const [index, sheet] of sheets)
+        sheet.setPlayhead(index === playIndex ? playheadX : null);
+
+      const following = base === playIndex;
+      const range = current.range(
+        rowWindow,
+        following ? Math.min(playheadX, page.end) : page.start,
+      );
+      current.cells.prune(range);
+      current.cells.drawInView(range, drawEnd);
+      current.cells.drawRest(range, drawEnd);
+      for (const index of [base + 1, base - 1]) {
+        const sheet = sheets.get(index);
+        if (!sheet) continue;
+        const sheetRange = sheet.range(rowWindow, pages[index]!.start);
+        sheet.cells.prune(sheetRange);
+        if (index > base || !playing) sheet.cells.drawRest(sheetRange, drawEnd);
+      }
+      current.cells.drawPlaceholders(range, performance.now() + PLACEHOLDER_BUDGET_MS);
+      return following ? tick : pageStartTick(page, geometry, model.bars);
+    };
+
     const loop = () => {
       const frameStart = performance.now();
       const position = scheduler.getPosition();
@@ -687,114 +759,20 @@ export function ScoreView({
 
       const tick = secondsToTick(position, sequence);
       const playheadX = tickToX(geometry, model.bars, tick);
-      const viewWidth = viewport.clientWidth / SCALE;
-      let span: Pick<
-        CellRange,
-        'from' | 'to' | 'keepFrom' | 'keepTo' | 'viewFrom' | 'viewTo' | 'near'
-      >;
-      let labelTick: number;
-      let shown: ScorePage | null = null;
-      let shownTailBar = -1;
-      let shownLeadBar = -1;
-      if (paged) {
-        const playIndex = pageIndexAt(pages, geometry, model.bars, tick);
-        const index = viewPage ?? playIndex;
-        const following = index === playIndex;
-        const page = pages[index];
-        if (!page || !pageEnd || !signature) {
-          raf = requestAnimationFrame(loop);
-          return;
-        }
-        const next = pages[index + 1] ?? page;
-        const lineX = Math.min(playheadX, page.end);
-        const start = pageViewStart(page, geometry, keyChangeWidths);
-        shownX = start;
-        moveTo(host, signaturePx - start * SCALE - HOST_PAD);
-        moveTo(playhead, signaturePx + (lineX - start) * SCALE);
-        if (playhead.hidden === following) playhead.hidden = !following;
-        // The first bar of the song draws its own clef and key signature.
-        const firstPage = page.start === 0;
-        if (signature.hidden !== firstPage) signature.hidden = firstPage;
-        // Accidentals of the page's first notes reach over the column, which lies under the cells.
-        // A page that starts inside a bar has the column cover the part before it instead.
-        const zIndex = page.start > geometry.x[page.firstBar]! ? '1' : '';
-        if (signature.style.zIndex !== zIndex) signature.style.zIndex = zIndex;
-        shown = page;
-        const keySharps = model.bars[page.firstBar]!.keySharps;
-        if (!firstPage && signatureKey !== keySharps) {
-          signatureKey = keySharps;
-          drawSignatures(keySharps);
-        }
-        // Only a page that ends inside a bar has cells to cut off.
-        const barEnd = geometry.x[page.lastBar]! + geometry.width[page.lastBar]!;
-        const endLeft =
-          page.end < barEnd ? `${signaturePx + (page.end - start) * SCALE}px` : '100%';
-        if (pageEnd.style.left !== endLeft) pageEnd.style.left = endLeft;
-        // Half a unit keeps out the bars that only touch the range.
-        // The bar before the page stays for the ties it draws into the page.
-        const tailBar = page.start === geometry.x[page.firstBar]! ? page.firstBar - 1 : -1;
-        const from = (tailBar < 0 ? page.start : geometry.x[tailBar]!) + 0.5;
-        shownTailBar = tailBar;
-        shownLeadBar = start > page.start ? page.firstBar : -1;
-        const to = next.end - 0.5;
-        span = {
-          from,
-          to,
-          keepFrom: from,
-          keepTo: to,
-          viewFrom: from,
-          viewTo: page.end - 0.5,
-          near: following ? lineX : page.start,
-        };
-        labelTick = following ? tick : pageStartTick(page, geometry, model.bars);
-      } else {
-        let x = viewX ?? playheadX;
-        if (glide) {
-          const t = (frameStart - glide.startMs) / GLIDE_MS;
-          if (t >= 1) glide = null;
-          else x = glide.from + (playheadX - glide.from) * (1 - (1 - t) ** 3);
-        }
-        shownX = x;
-        host.style.transform = `translate3d(${viewport.clientWidth * PLAYHEAD_RATIO - x * SCALE - HOST_PAD}px, 0, 0)`;
-        playhead.style.transform = `translate3d(${(playheadX - x) * SCALE}px, 0, 0)`;
-        const viewFrom = x - viewWidth * PLAYHEAD_RATIO;
-        const viewTo = x + viewWidth * (1 - PLAYHEAD_RATIO);
-        const from = viewFrom - RENDER_MARGIN;
-        const to = viewTo + RENDER_MARGIN;
-        span = {
-          from,
-          to,
-          keepFrom: from - viewWidth,
-          keepTo: to + viewWidth,
-          viewFrom,
-          viewTo,
-          near: x,
-        };
-        labelTick = x === playheadX ? tick : xToTick(geometry, model.bars, x);
-      }
-      setLabelKey(placements.map((p) => labelIndexAt(p.staff.labels, labelTick)).join(','));
 
       const top = viewport.getBoundingClientRect().top + pad.top * SCALE * zoom;
       const viewTop = -top / (SCALE * zoom);
       const viewBottom = (window.innerHeight - top) / (SCALE * zoom);
       const [firstRow, lastRow] = rowRange(rows, viewTop, viewBottom, 1);
       const [viewFirstRow, viewLastRow] = rowRange(rows, viewTop, viewBottom, 0);
+      const rowWindow = { firstRow, lastRow, viewFirstRow, viewLastRow };
 
-      const range = { ...span, firstRow, lastRow, viewFirstRow, viewLastRow };
-      cells.prune(range);
       const drawEnd = frameStart + FRAME_BUDGET_MS;
-      cells.drawInView(range, drawEnd);
-      cells.drawRest(range, drawEnd);
-      cells.drawPlaceholders(range, performance.now() + PLACEHOLDER_BUDGET_MS);
-      if (shown) {
-        const { firstBar, lastBar } = shown;
-        // Hidden rather than covered: a cell paints its accidentals and ties outside its box.
-        cells.forEach((bi, el) => {
-          const visibility = bi < firstBar || bi > lastBar ? 'hidden' : '';
-          if (el.style.visibility !== visibility) el.style.visibility = visibility;
-          el.classList.toggle('score-view-cell--tail', bi === shownTailBar);
-          el.classList.toggle('score-view-cell--lead', bi === shownLeadBar);
-        });
+      const labelTick = strip
+        ? showStrip(frameStart, tick, playheadX, rowWindow, drawEnd)
+        : showSheets(playing, tick, playheadX, rowWindow, drawEnd);
+      if (labelTick !== null) {
+        setLabelKey(placements.map((p) => labelIndexAt(p.staff.labels, labelTick)).join(','));
       }
       raf = requestAnimationFrame(loop);
     };
@@ -812,9 +790,8 @@ export function ScoreView({
       viewport.removeEventListener('touchcancel', onTouchCancel);
       delete viewport.dataset.dragging;
       delete viewport.dataset.playing;
-      playhead.hidden = false;
-      host.replaceChildren();
-      signature?.replaceChildren();
+      host?.replaceChildren();
+      sheetsHost?.replaceChildren();
     };
   }, [
     model,
@@ -829,6 +806,7 @@ export function ScoreView({
     sequence,
     paged,
     signaturePx,
+    viewportWidth,
     keyChangeWidths,
     zoom,
   ]);
@@ -865,29 +843,27 @@ export function ScoreView({
           aria-label={title ? `${title} の譜面` : '譜面'}
           style={{ left: LABEL_WIDTH }}
         >
-          {paged && (
-            <div
-              className="score-view-signature"
-              ref={signatureRef}
-              style={{ width: signaturePx }}
-            />
+          {paged ? (
+            <div className="score-view-sheets" ref={sheetsRef} />
+          ) : (
+            <>
+              <div
+                className="score-view-svg"
+                ref={hostRef}
+                // A label in the last bar can run any distance past the end of the score, so the
+                // host reaches as far beyond it as the viewport can show.
+                style={{
+                  width: `calc(${geometry.total * SCALE + HOST_PAD}px + ${100 / zoom}vw)`,
+                  height,
+                }}
+              />
+              <div
+                className="score-view-playhead"
+                ref={playheadRef}
+                style={{ left: `${PLAYHEAD_RATIO * 100}%` }}
+              />
+            </>
           )}
-          <div
-            className="score-view-svg"
-            ref={hostRef}
-            // A label in the last bar can run any distance past the end of the score, so the host
-            // reaches as far beyond it as the viewport can show.
-            style={{
-              width: `calc(${geometry.total * SCALE + HOST_PAD}px + ${100 / zoom}vw)`,
-              height,
-            }}
-          />
-          {paged && <div className="score-view-page-end" ref={pageEndRef} />}
-          <div
-            className="score-view-playhead"
-            ref={playheadRef}
-            style={{ left: paged ? 0 : `${PLAYHEAD_RATIO * 100}%` }}
-          />
         </div>
       </div>
     </div>
