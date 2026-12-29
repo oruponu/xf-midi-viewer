@@ -79,6 +79,7 @@ const DRAG_THRESHOLD_PX = 5;
 const WHEEL_LINE_PX = 16;
 const GLIDE_MS = 250;
 const SETTLE_MS = 200;
+const WHEEL_TURN_MS = 250;
 // In client pixels per millisecond.
 const COAST_START_SPEED = 0.1;
 const COAST_STOP_SPEED = 0.02;
@@ -460,7 +461,12 @@ export function ScoreView({
       if (reducedMotion()) slide = 0;
       settle = slide === 0 ? null : { from: slide, startMs: performance.now(), durationMs };
     };
+    const finishSettle = () => {
+      if (settle) slide = 0;
+      settle = null;
+    };
     const turn = (direction: 1 | -1, durationMs: number) => {
+      finishSettle();
       const from = shownPage();
       const to = turnPage(pages, from, direction);
       if (to === from) return;
@@ -492,7 +498,7 @@ export function ScoreView({
         // Shift and line or page deltas come from a mouse wheel, which turns in notches.
         const stepped = e.shiftKey || e.deltaMode !== WheelEvent.DOM_DELTA_PIXEL;
         const step = wheelPager(delta, stepped, e.timeStamp);
-        if (step !== 0 && !drag) turn(step, 0);
+        if (step !== 0 && !drag) turn(step, WHEEL_TURN_MS);
         return;
       }
       const horizontal = e.deltaX !== 0 ? e.deltaX : e.shiftKey ? e.deltaY : 0;
@@ -534,8 +540,7 @@ export function ScoreView({
         samples: [],
       };
       coast = null;
-      if (settle) slide = 0;
-      settle = null;
+      finishSettle();
     };
 
     const moveDrag = (clientX: number, clientY: number) => {
