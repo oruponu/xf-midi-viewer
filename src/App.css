@@ -2957,6 +2957,11 @@
   user-select: none;
 }
 
+/* Touch events go to the element first touched, and stop if a redraw removes it. */
+.score-view-viewport * {
+  pointer-events: none;
+}
+
 .score-view-viewport[data-playing] {
   cursor: default;
 }
