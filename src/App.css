@@ -2970,6 +2970,11 @@
   z-index: 1;
 }
 
+/* Inheriting the cursor would restyle the whole score on every drag. */
+.score-view-viewport > * {
+  cursor: auto;
+}
+
 .score-view-viewport[data-playing] {
   cursor: default;
 }
