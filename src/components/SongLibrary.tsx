@@ -86,8 +86,8 @@ export function SongLibrary({
             ref={searchRef}
             type="search"
             className="song-library-search"
-            placeholder="曲名・歌手で検索"
-            aria-label="曲名・歌手で検索"
+            placeholder="曲名・アーティストで検索"
+            aria-label="曲名・アーティストで検索"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
