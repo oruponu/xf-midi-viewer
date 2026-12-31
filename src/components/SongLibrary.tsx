@@ -151,10 +151,14 @@ function NoSongs({ library, query }: { library: Library; query: string }) {
   if (library.songs.length > 0) {
     return <p className="muted song-library-empty">「{query.trim()}」に一致する曲はありません</p>;
   }
-  if (!library.folderEmpty) return null;
+  if (!library.folderEmpty && !library.needsPermission) return null;
   return (
     <div className="song-library-empty">
-      <p className="muted">フォルダの直下に MIDI ファイルがありません</p>
+      <p className="muted">
+        {library.folderEmpty
+          ? 'フォルダの直下に MIDI ファイルがありません'
+          : '再読み込みを押すとフォルダの曲を確認します'}
+      </p>
       <LibraryFolderButton library={library} mode="replace" className="song-library-button">
         フォルダを変更
       </LibraryFolderButton>
