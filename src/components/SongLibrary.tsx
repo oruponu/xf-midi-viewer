@@ -33,7 +33,7 @@ export function SongLibraryHead({ library }: { library: Library }) {
         </button>
       )}
       {library.sourceKind === 'stored' && (
-        <LibraryFolderButton library={library} mode="add" className="song-library-add">
+        <LibraryFolderButton library={library} mode="add" className="song-library-button">
           曲を追加
         </LibraryFolderButton>
       )}
@@ -121,9 +121,7 @@ export function SongLibrary({
           })}
         </ul>
       ) : (
-        library.progress === null && (
-          <p className="muted song-library-empty">見つかりませんでした</p>
-        )
+        library.progress === null && <NoSongs library={library} query={query} />
       )}
     </div>
   );
@@ -145,6 +143,21 @@ function FolderPrompt({ library }: { library: Library }) {
         <br />
         ファイルはサーバーに送信しません。
       </p>
+    </div>
+  );
+}
+
+function NoSongs({ library, query }: { library: Library; query: string }) {
+  if (library.songs.length > 0) {
+    return <p className="muted song-library-empty">「{query.trim()}」に一致する曲はありません</p>;
+  }
+  if (!library.folderEmpty) return null;
+  return (
+    <div className="song-library-empty">
+      <p className="muted">フォルダの直下に MIDI ファイルがありません</p>
+      <LibraryFolderButton library={library} mode="replace" className="song-library-button">
+        フォルダを変更
+      </LibraryFolderButton>
     </div>
   );
 }
