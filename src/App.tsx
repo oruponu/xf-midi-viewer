@@ -360,10 +360,10 @@ function App() {
                 mode="replace"
                 className="empty-state-folder-button"
               >
-                フォルダを選択
+                フォルダーを選択
               </LibraryFolderButton>
             </div>
-            <p className="empty-state-note">フォルダを選択すると、曲の一覧から開けます。</p>
+            <p className="empty-state-note">フォルダーを選択すると、曲の一覧から開けます。</p>
             <p className="empty-state-formats">対応形式: {MIDI_EXTENSIONS.join(' ')}</p>
             <p className="empty-state-note">開いたファイルはサーバーに送信しません。</p>
             <StartDemo />

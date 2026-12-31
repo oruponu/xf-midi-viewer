@@ -130,16 +130,16 @@ export function SongLibrary({
 function FolderPrompt({ library }: { library: Library }) {
   return (
     <div className="song-library-prompt">
-      <p className="song-library-prompt-headline">フォルダから曲を探す</p>
+      <p className="song-library-prompt-headline">フォルダーから曲を探す</p>
       <p className="song-library-prompt-description">
-        <span>フォルダを選択すると、</span>
+        <span>フォルダーを選択すると、</span>
         <span>曲名やアーティストで検索できます。</span>
       </p>
       <LibraryFolderButton library={library} mode="replace" className="song-library-prompt-button">
-        フォルダを選択
+        フォルダーを選択
       </LibraryFolderButton>
       <p className="song-library-prompt-note">
-        サブフォルダの曲は対象外です。
+        サブフォルダーの曲は対象外です。
         <br />
         ファイルはサーバーに送信しません。
       </p>
@@ -156,11 +156,11 @@ function NoSongs({ library, query }: { library: Library; query: string }) {
     <div className="song-library-empty">
       <p className="muted">
         {library.folderEmpty
-          ? 'フォルダの直下に MIDI ファイルがありません'
-          : '再読み込みを押すとフォルダの曲を確認します'}
+          ? 'フォルダーの直下に MIDI ファイルがありません'
+          : '再読み込みを押すとフォルダーの曲を確認します'}
       </p>
       <LibraryFolderButton library={library} mode="replace" className="song-library-button">
-        フォルダを変更
+        フォルダーを変更
       </LibraryFolderButton>
     </div>
   );
@@ -235,13 +235,13 @@ function NoticeMessage({ notice }: { notice: LibraryNotice }) {
     case 'missing':
       return <>「{notice.fileNames[0]}」が見つかりませんでした。一覧から削除しました。</>;
     case 'noSongs':
-      return <>選択したフォルダの直下に MIDI ファイルがありませんでした。</>;
+      return <>選択したフォルダーの直下に MIDI ファイルがありませんでした。</>;
     case 'loadFailed':
       return <>前回の曲の一覧を読み込めませんでした。</>;
     case 'switchFailed':
-      return <>フォルダを切り替えられませんでした。</>;
+      return <>フォルダーを切り替えられませんでした。</>;
     case 'folderUnavailable':
-      return `フォルダ「${notice.fileNames[0]}」を開けませんでした。移動や削除をしていないか確認してください。`;
+      return `フォルダー「${notice.fileNames[0]}」を開けませんでした。移動や削除をしていないか確認してください。`;
     case 'saveFailed':
       return <>曲の情報を保存できませんでした。</>;
     case 'failed':

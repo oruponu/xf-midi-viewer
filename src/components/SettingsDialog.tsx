@@ -185,11 +185,11 @@ export function SettingsDialog({
 
           {activeTab === 'library' && (
             <section className="settings-section">
-              <h3>フォルダ</h3>
+              <h3>フォルダー</h3>
               <div className="settings-card">
                 <div className="settings-midi">
                   <p className="settings-midi-status">
-                    選択中のフォルダ: {library.folderName ?? '未選択'}
+                    選択中のフォルダー: {library.folderName ?? '未選択'}
                   </p>
                   <div className="settings-midi-row">
                     <LibraryFolderButton
@@ -197,7 +197,7 @@ export function SettingsDialog({
                       mode="replace"
                       className="midi-request-button"
                     >
-                      {library.folderName === null ? 'フォルダを選択' : 'フォルダを変更'}
+                      {library.folderName === null ? 'フォルダーを選択' : 'フォルダーを変更'}
                     </LibraryFolderButton>
                     {library.sourceKind === 'folder' && (
                       <button
@@ -211,7 +211,7 @@ export function SettingsDialog({
                   </div>
                 </div>
               </div>
-              <p className="settings-section-desc">曲の一覧に使うフォルダを選択します</p>
+              <p className="settings-section-desc">曲の一覧に使うフォルダーを選択します</p>
               {library.sourceKind === 'folder' && (
                 <p className="settings-section-desc">
                   同じ名前のまま中身が変わった曲があるときに使います

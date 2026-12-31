@@ -53,7 +53,7 @@ export function AboutPanel() {
           <ul className="settings-info-list">
             <li>開いたファイルはブラウザ内で読み込み、サーバーには送信しません</li>
             <li>
-              設定、フォルダから取り込んだ曲、読み込んだ SoundFont は、このブラウザ内に保存します
+              設定、フォルダーから取り込んだ曲、読み込んだ SoundFont は、このブラウザ内に保存します
             </li>
             <li>
               アクセス解析に Cloudflare Web Analytics を使用していますが、Cookie
