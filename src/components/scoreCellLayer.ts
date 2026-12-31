@@ -99,6 +99,8 @@ export function createCellLayer(
     const renderer = new Renderer(div, Renderer.Backends.SVG);
     renderer.resize(width * SCALE, STAFF_GAP * SCALE);
     const ctx = renderer.getContext();
+    // The viewport takes all pointer events, so the notes need no rectangles to catch them.
+    ctx.pointerRect = () => ctx;
     ctx.scale(SCALE, SCALE);
     div.className = 'score-view-cell';
     const extra = barClass(bi);

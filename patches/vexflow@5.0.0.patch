@@ -1,0 +1,48 @@
+diff --git a/build/esm/src/metrics.js b/build/esm/src/metrics.js
+index f89789c11bcaf067f15118fc9b88a4615d7d11b4..a31b43b9b96947d496623c67213ca71def87edd4 100644
+--- a/build/esm/src/metrics.js
++++ b/build/esm/src/metrics.js
+@@ -20,7 +20,7 @@ export class Metrics {
+             };
+             this.cacheFont.set(key, font);
+         }
+-        return structuredClone(font);
++        return Object.assign({}, font);
+     }
+     static getStyle(key) {
+         let style = this.cacheStyle.get(key);
+@@ -35,7 +35,7 @@ export class Metrics {
+             };
+             this.cacheStyle.set(key, style);
+         }
+-        return structuredClone(style);
++        return Object.assign({}, style);
+     }
+     static get(key, defaultValue) {
+         var _a;
+diff --git a/build/esm/src/svgcontext.js b/build/esm/src/svgcontext.js
+index 572e68c3285284067e4cb40edd7a234b978d6369..5fa9dd29694586eb1ffbaf836bcd909455a92872 100644
+--- a/build/esm/src/svgcontext.js
++++ b/build/esm/src/svgcontext.js
+@@ -348,8 +348,8 @@ export class SVGContext extends RenderContext {
+     }
+     save() {
+         this.stateStack.push({
+-            state: structuredClone(this.state),
+-            attributes: structuredClone(this.attributes),
++            state: Object.assign({}, this.state),
++            attributes: Object.assign({}, this.attributes),
+         });
+         return this;
+     }
+@@ -357,8 +357,8 @@ export class SVGContext extends RenderContext {
+         const savedState = this.stateStack.pop();
+         if (savedState) {
+             const state = savedState;
+-            this.state = structuredClone(state.state);
+-            this.attributes = structuredClone(state.attributes);
++            this.state = state.state;
++            this.attributes = state.attributes;
+         }
+         return this;
+     }
