@@ -12,8 +12,14 @@ export function SongLibraryHead({ library }: { library: Library }) {
   return (
     <div className="song-library-head">
       <div className="song-library-title">
-        <span className="song-library-folder">{library.folderName}</span>
-        <span className="song-library-count">{library.songs.length} 曲</span>
+        {library.folderName === null ? (
+          <span className="song-library-folder">曲の一覧</span>
+        ) : (
+          <>
+            <span className="song-library-folder">{library.folderName}</span>
+            <span className="song-library-count">{library.songs.length} 曲</span>
+          </>
+        )}
       </div>
       {library.sourceKind === 'folder' && (
         <button
@@ -27,7 +33,7 @@ export function SongLibraryHead({ library }: { library: Library }) {
         </button>
       )}
       {library.sourceKind === 'stored' && (
-        <LibraryFolderButton library={library} mode="add" className="song-library-add">
+        <LibraryFolderButton library={library} mode="add" className="song-library-button">
           曲を追加
         </LibraryFolderButton>
       )}
@@ -55,6 +61,16 @@ export function SongLibrary({
     currentRef.current?.scrollIntoView({ block: 'center' });
   }, []);
 
+  if (library.status === 'empty') {
+    return (
+      <div className="song-library">
+        {showHead && <SongLibraryHead library={library} />}
+        <SongLibraryNotice library={library} />
+        <FolderPrompt library={library} />
+      </div>
+    );
+  }
+
   return (
     <div className="song-library">
       <div className="song-library-top">
@@ -70,8 +86,8 @@ export function SongLibrary({
             ref={searchRef}
             type="search"
             className="song-library-search"
-            placeholder="曲名・歌手で検索"
-            aria-label="曲名・歌手で検索"
+            placeholder="曲名・アーティストで検索"
+            aria-label="曲名・アーティストで検索"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -105,10 +121,47 @@ export function SongLibrary({
           })}
         </ul>
       ) : (
-        library.progress === null && (
-          <p className="muted song-library-empty">見つかりませんでした</p>
-        )
+        library.progress === null && <NoSongs library={library} query={query} />
       )}
+    </div>
+  );
+}
+
+function FolderPrompt({ library }: { library: Library }) {
+  return (
+    <div className="song-library-prompt">
+      <p className="song-library-prompt-headline">フォルダから曲を探す</p>
+      <p className="song-library-prompt-description">
+        <span>フォルダを選択すると、</span>
+        <span>曲名やアーティストで検索できます。</span>
+      </p>
+      <LibraryFolderButton library={library} mode="replace" className="song-library-prompt-button">
+        フォルダを選択
+      </LibraryFolderButton>
+      <p className="song-library-prompt-note">
+        サブフォルダの曲は対象外です。
+        <br />
+        ファイルはサーバーに送信しません。
+      </p>
+    </div>
+  );
+}
+
+function NoSongs({ library, query }: { library: Library; query: string }) {
+  if (library.songs.length > 0) {
+    return <p className="muted song-library-empty">「{query.trim()}」に一致する曲はありません</p>;
+  }
+  if (!library.folderEmpty && !library.needsPermission) return null;
+  return (
+    <div className="song-library-empty">
+      <p className="muted">
+        {library.folderEmpty
+          ? 'フォルダの直下に MIDI ファイルがありません'
+          : '再読み込みを押すとフォルダの曲を確認します'}
+      </p>
+      <LibraryFolderButton library={library} mode="replace" className="song-library-button">
+        フォルダを変更
+      </LibraryFolderButton>
     </div>
   );
 }

@@ -27,6 +27,10 @@ export interface LibraryState {
   status: 'loading' | 'empty' | 'ready';
   sourceKind: 'folder' | 'stored' | null;
   folderName: string | null;
+  // The folder was listed and has no MIDI files, unlike a folder still being listed.
+  folderEmpty: boolean;
+  // The folder has not been listed because reading it needs permission.
+  needsPermission: boolean;
   songs: SongInfo[];
   progress: { done: number; total: number } | null;
   notice: LibraryNotice | null;
@@ -63,6 +67,8 @@ export const INITIAL_LIBRARY_STATE: LibraryState = {
   status: 'loading',
   sourceKind: null,
   folderName: null,
+  folderEmpty: false,
+  needsPermission: false,
   songs: [],
   progress: null,
   notice: null,
@@ -167,6 +173,8 @@ export function createLibraryController(
       status: 'ready',
       sourceKind: next.kind,
       folderName: sourceName(next),
+      folderEmpty: false,
+      needsPermission: false,
       songs: [],
       progress: null,
       notice: null,
@@ -180,24 +188,27 @@ export function createLibraryController(
       source = target?.source ?? null;
       update(
         target === null
-          ? { status: 'empty', sourceKind: null, folderName: null, songs: [], progress: null }
+          ? {
+              status: 'empty',
+              sourceKind: null,
+              folderName: null,
+              folderEmpty: false,
+              needsPermission: false,
+              songs: [],
+              progress: null,
+            }
           : {
               status: 'ready',
               sourceKind: target.source.kind,
               folderName: sourceName(target.source),
+              folderEmpty: false,
+              needsPermission: false,
               songs: sortSongs(target.songs),
               progress: null,
             },
       );
     }
-    if (target?.source.kind !== 'folder') return;
-    try {
-      if ((await deps.hasReadPermission(target.source.handle)) && gen === generation) {
-        void startScan();
-      }
-    } catch (error) {
-      console.error('Failed to read the song folder', error);
-    }
+    if (target?.source.kind === 'folder') await scanIfPermitted(target.source.handle, gen);
   };
 
   const runScan = async (
@@ -206,16 +217,19 @@ export function createLibraryController(
     listed: string[] | undefined,
   ) => {
     const cancelled = () => gen !== generation;
+    update({ needsPermission: false });
     let names: string[];
     try {
       names = listed ?? (await deps.listMidiFileNames(handle));
     } catch (error) {
       if (cancelled()) return;
       console.error('Failed to read the song folder', error);
+      update({ folderEmpty: false });
       showNotice('folderUnavailable', [handle.name]);
       return;
     }
     if (cancelled()) return;
+    update({ folderEmpty: names.length === 0 });
     try {
       const known = new Set(state.songs.map((s) => s.fileName));
       const total = names.filter((name) => !known.has(name)).length;
@@ -265,6 +279,17 @@ export function createLibraryController(
     if (scan) return scan;
     if (switching || source?.kind !== 'folder') return Promise.resolve();
     return trackScan(runScan(source.handle, generation, undefined));
+  };
+
+  const scanIfPermitted = async (handle: FileSystemDirectoryHandle, gen: number) => {
+    try {
+      const permitted = await deps.hasReadPermission(handle);
+      if (gen !== generation) return;
+      if (permitted) void startScan();
+      else update({ needsPermission: true });
+    } catch (error) {
+      console.error('Failed to read the song folder', error);
+    }
   };
 
   const recomputeStoredSongs = async (
@@ -358,11 +383,7 @@ export function createLibraryController(
       return;
     }
     if (infos.some(isSongInfoOutdated)) showNotice('outdated', []);
-    try {
-      if ((await deps.hasReadPermission(loaded.handle)) && gen === generation) void startScan();
-    } catch (error) {
-      console.error('Failed to read the song folder', error);
-    }
+    await scanIfPermitted(loaded.handle, gen);
   };
 
   const chooseFolder = async () => {
@@ -439,16 +460,19 @@ export function createLibraryController(
     const startGen = generation;
     if (!(await ensurePermission(current.handle, true))) return;
     if (startGen !== generation) return;
+    update({ needsPermission: false });
     let names: string[];
     try {
       names = await deps.listMidiFileNames(current.handle);
     } catch (error) {
       if (startGen !== generation) return;
       console.error('Failed to read the song folder', error);
+      update({ folderEmpty: false });
       showNotice('folderUnavailable', [current.handle.name]);
       return;
     }
     if (startGen !== generation) return;
+    update({ folderEmpty: names.length === 0 });
     generation += 1;
     const gen = generation;
     const running = scan;
