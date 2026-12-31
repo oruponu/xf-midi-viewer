@@ -12,8 +12,14 @@ export function SongLibraryHead({ library }: { library: Library }) {
   return (
     <div className="song-library-head">
       <div className="song-library-title">
-        <span className="song-library-folder">{library.folderName}</span>
-        <span className="song-library-count">{library.songs.length} 曲</span>
+        {library.folderName === null ? (
+          <span className="song-library-folder">曲の一覧</span>
+        ) : (
+          <>
+            <span className="song-library-folder">{library.folderName}</span>
+            <span className="song-library-count">{library.songs.length} 曲</span>
+          </>
+        )}
       </div>
       {library.sourceKind === 'folder' && (
         <button
@@ -54,6 +60,16 @@ export function SongLibrary({
   useEffect(() => {
     currentRef.current?.scrollIntoView({ block: 'center' });
   }, []);
+
+  if (library.status === 'empty') {
+    return (
+      <div className="song-library">
+        {showHead && <SongLibraryHead library={library} />}
+        <SongLibraryNotice library={library} />
+        <FolderPrompt library={library} />
+      </div>
+    );
+  }
 
   return (
     <div className="song-library">
@@ -109,6 +125,26 @@ export function SongLibrary({
           <p className="muted song-library-empty">見つかりませんでした</p>
         )
       )}
+    </div>
+  );
+}
+
+function FolderPrompt({ library }: { library: Library }) {
+  return (
+    <div className="song-library-prompt">
+      <p className="song-library-prompt-headline">フォルダから曲を探す</p>
+      <p className="song-library-prompt-description">
+        <span>フォルダを選択すると、</span>
+        <span>曲名やアーティストで検索できます。</span>
+      </p>
+      <LibraryFolderButton library={library} mode="replace" className="song-library-prompt-button">
+        フォルダを選択
+      </LibraryFolderButton>
+      <p className="song-library-prompt-note">
+        サブフォルダの曲は対象外です。
+        <br />
+        ファイルはサーバーに送信しません。
+      </p>
     </div>
   );
 }
