@@ -241,8 +241,9 @@
 .empty-state-file-button,
 .empty-state-folder-button,
 .song-library-prompt-button {
+  min-width: 11em;
   height: 48px;
-  padding: 0 28px;
+  padding: 0 20px;
   border: 1px solid var(--accent);
   border-radius: var(--radius-md);
   background: var(--accent);
