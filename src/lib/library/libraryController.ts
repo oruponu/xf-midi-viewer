@@ -27,6 +27,8 @@ export interface LibraryState {
   status: 'loading' | 'empty' | 'ready';
   sourceKind: 'folder' | 'stored' | null;
   folderName: string | null;
+  // The folder was listed and has no MIDI files, unlike a folder still being listed.
+  folderEmpty: boolean;
   songs: SongInfo[];
   progress: { done: number; total: number } | null;
   notice: LibraryNotice | null;
@@ -63,6 +65,7 @@ export const INITIAL_LIBRARY_STATE: LibraryState = {
   status: 'loading',
   sourceKind: null,
   folderName: null,
+  folderEmpty: false,
   songs: [],
   progress: null,
   notice: null,
@@ -167,6 +170,7 @@ export function createLibraryController(
       status: 'ready',
       sourceKind: next.kind,
       folderName: sourceName(next),
+      folderEmpty: false,
       songs: [],
       progress: null,
       notice: null,
@@ -180,11 +184,19 @@ export function createLibraryController(
       source = target?.source ?? null;
       update(
         target === null
-          ? { status: 'empty', sourceKind: null, folderName: null, songs: [], progress: null }
+          ? {
+              status: 'empty',
+              sourceKind: null,
+              folderName: null,
+              folderEmpty: false,
+              songs: [],
+              progress: null,
+            }
           : {
               status: 'ready',
               sourceKind: target.source.kind,
               folderName: sourceName(target.source),
+              folderEmpty: false,
               songs: sortSongs(target.songs),
               progress: null,
             },
@@ -212,10 +224,12 @@ export function createLibraryController(
     } catch (error) {
       if (cancelled()) return;
       console.error('Failed to read the song folder', error);
+      update({ folderEmpty: false });
       showNotice('folderUnavailable', [handle.name]);
       return;
     }
     if (cancelled()) return;
+    update({ folderEmpty: names.length === 0 });
     try {
       const known = new Set(state.songs.map((s) => s.fileName));
       const total = names.filter((name) => !known.has(name)).length;
@@ -445,10 +459,12 @@ export function createLibraryController(
     } catch (error) {
       if (startGen !== generation) return;
       console.error('Failed to read the song folder', error);
+      update({ folderEmpty: false });
       showNotice('folderUnavailable', [current.handle.name]);
       return;
     }
     if (startGen !== generation) return;
+    update({ folderEmpty: names.length === 0 });
     generation += 1;
     const gen = generation;
     const running = scan;

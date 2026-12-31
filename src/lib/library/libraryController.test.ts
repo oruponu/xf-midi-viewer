@@ -314,6 +314,126 @@ describe('createLibraryController', () => {
     });
   });
 
+  describe('folderEmpty', () => {
+    let errorSpy: ReturnType<typeof spyOn>;
+    beforeEach(() => {
+      errorSpy = spyOn(console, 'error').mockImplementation(() => {});
+    });
+    afterEach(() => {
+      errorSpy.mockRestore();
+    });
+
+    async function startWithEmptyFolder() {
+      const { deps, store, folders } = fakeLibrary();
+      store.infos = [];
+      folders.set(songs, []);
+      const library = start(deps);
+      await library.init();
+      await flush();
+      expect(library.state.folderEmpty).toBe(true);
+      return { deps, folders, library };
+    }
+
+    test('is set when the folder has no MIDI files', async () => {
+      const { library } = await startWithEmptyFolder();
+
+      expect(library.state).toMatchObject({ songs: [], progress: null, notice: null });
+    });
+
+    test('stays unset until the chosen folder has been listed', async () => {
+      const { deps, store } = fakeLibrary();
+      store.source = null;
+      store.infos = [];
+      const listing = deferred();
+      deps.pickFolder = async () => other;
+      deps.listMidiFileNames = async () => {
+        await listing.promise;
+        return [];
+      };
+      const library = start(deps);
+      await library.init();
+
+      library.actions.chooseFolder();
+      await flush();
+      expect(library.state).toMatchObject({ status: 'ready', songs: [], folderEmpty: false });
+
+      listing.resolve();
+      await flush();
+      expect(library.state.folderEmpty).toBe(true);
+    });
+
+    test('stays unset when no song in the folder can be read', async () => {
+      const { deps, store } = fakeLibrary();
+      store.infos = [];
+      deps.readFolderFile = async () => {
+        throw new Error('offline');
+      };
+      const library = start(deps);
+      await library.init();
+      await flush();
+
+      expect(library.state).toMatchObject({
+        songs: [],
+        folderEmpty: false,
+        notice: { kind: 'readFailed' },
+      });
+    });
+
+    test('is cleared when a refresh finds a MIDI file', async () => {
+      const { folders, library } = await startWithEmptyFolder();
+      folders.set(songs, ['星降る丘.mid']);
+
+      library.actions.refresh();
+      await flush();
+
+      expect(library.state.folderEmpty).toBe(false);
+      expect(library.songNames).toEqual(['星降る丘.mid']);
+    });
+
+    test('is cleared when rereadAll finds a MIDI file but cannot clear the songs', async () => {
+      const { deps, folders, library } = await startWithEmptyFolder();
+      folders.set(songs, ['星降る丘.mid']);
+      deps.clearSongInfos = async () => {
+        throw new Error('db');
+      };
+
+      library.actions.rereadAll();
+      await flush();
+
+      expect(library.state).toMatchObject({
+        folderEmpty: false,
+        notice: { kind: 'saveFailed' },
+      });
+    });
+
+    test('is cleared when the songs are imported from another folder', async () => {
+      const { library } = await startWithEmptyFolder();
+
+      library.actions.importFolder([smfFile('星降る丘.mid')], 'replace');
+      await flush();
+
+      expect(library.state).toMatchObject({ sourceKind: 'stored', folderEmpty: false });
+    });
+
+    test.each(['refresh', 'rereadAll'] as const)(
+      'is cleared when %s cannot list the folder',
+      async (action) => {
+        const { deps, library } = await startWithEmptyFolder();
+        deps.listMidiFileNames = async () => {
+          throw new DOMException('gone', 'NotFoundError');
+        };
+
+        library.actions[action]();
+        await flush();
+
+        expect(library.state).toMatchObject({
+          folderEmpty: false,
+          notice: { kind: 'folderUnavailable' },
+        });
+      },
+    );
+  });
+
   describe('folder switching', () => {
     let errorSpy: ReturnType<typeof spyOn>;
     beforeEach(() => {
