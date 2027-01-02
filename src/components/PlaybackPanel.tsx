@@ -463,6 +463,7 @@ function PartPanelButton({
       onClick={onClick}
     >
       <MixerIcon />
+      <span className="part-panel-button-label">パート</span>
       {hasMask && <span className="part-panel-button-dot" aria-hidden="true" />}
     </button>
   );

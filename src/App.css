@@ -2679,6 +2679,13 @@
 .part-panel-button {
   position: relative;
   grid-area: part;
+  gap: 6px;
+  width: auto;
+  height: var(--button-size);
+  padding: 0 12px;
+  border-color: transparent;
+  background: var(--surface);
+  font: 600 13px/1 var(--sans);
 }
 
 .part-panel-button[aria-expanded='true'] {
@@ -2694,6 +2701,23 @@
   height: 7px;
   border-radius: 50%;
   background: var(--accent);
+}
+
+@media (width <= 720px) {
+  .part-panel-button {
+    padding-inline: 10px;
+  }
+}
+
+@media (width < 375px), (width < 640px) and (height <= 500px) {
+  .part-panel-button {
+    width: var(--button-size);
+    padding: 0;
+  }
+
+  .part-panel-button-label {
+    display: none;
+  }
 }
 
 .part-panel {
