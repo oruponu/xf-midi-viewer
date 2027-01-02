@@ -1440,14 +1440,14 @@
   background: linear-gradient(
     90deg,
     var(--accent) 0 var(--progress),
-    var(--border) var(--progress) 100%
+    color-mix(in srgb, var(--text) 75%, var(--bg)) var(--progress) 100%
   );
 }
 
 .playback-panel input[type='range']::-moz-range-track {
   height: 4px;
   border-radius: 999px;
-  background: var(--border);
+  background: color-mix(in srgb, var(--text) 75%, var(--bg));
 }
 
 .playback-panel input[type='range']::-moz-range-progress {
@@ -1457,9 +1457,9 @@
 }
 
 .playback-panel input[type='range']::-webkit-slider-thumb {
-  width: 14px;
-  height: 14px;
-  margin-top: -5px;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
   appearance: none;
   border-radius: 50%;
   border: 2px solid var(--bg);
