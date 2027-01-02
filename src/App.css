@@ -1570,19 +1570,23 @@
 }
 
 .info-row {
-  display: grid;
-  grid-template-columns: 140px 1fr;
-  gap: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
   align-items: baseline;
 }
 
 .info-row dt {
+  flex: 0 0 140px;
   color: var(--text);
   font-size: 13px;
   margin: 0;
 }
 
 .info-row dd {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   color: var(--text-h);
   font-size: 13px;
@@ -2654,8 +2658,7 @@
 }
 
 .info-row .meta-event-list {
-  grid-column: 1 / -1;
-  min-width: 0;
+  flex-basis: 100%;
 }
 
 .part-panel-button {
