@@ -1060,6 +1060,7 @@
   --button-size: 44px;
   --slider-height: 44px;
   --step-width: 156px;
+  --step-inset: 30px;
   --panel-padding-top: 14px;
   --column-gap: 14px;
   display: grid;
@@ -1161,70 +1162,68 @@
   font: 500 12px/1 var(--sans);
 }
 
-.playback-tempo {
-  grid-area: tempo;
-  display: inline-flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 3px;
-  min-width: 104px;
-  padding: 3px 8px 4px;
-  border: 1px solid transparent;
+.playback-step {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: var(--button-size) minmax(0, 1fr) var(--button-size);
+  height: var(--button-size);
   border-radius: var(--radius-md);
   background: var(--surface);
   color: var(--text-h);
-  font-family: var(--mono);
-  line-height: 1.1;
-  white-space: nowrap;
 }
 
-.playback-tempo-header {
-  display: inline-flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 6px;
-}
-
-.playback-tempo-label {
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  color: var(--text);
-}
-
-.playback-tempo-value {
-  font-size: 14px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.playback-tempo-value--modified {
-  color: var(--warning);
-}
-
-.playback-tempo-rate {
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
+.playback-tempo {
+  grid-area: tempo;
 }
 
 .playback-key {
   grid-area: key;
-  position: relative;
-  isolation: isolate;
+}
+
+.playback-step-button {
+  grid-area: 1 / 1;
   display: inline-flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 3px;
-  min-width: 104px;
-  padding: 3px 8px 4px;
-  border: 1px solid transparent;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
   border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--text-h);
-  font-family: var(--mono);
-  line-height: 1.1;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  transition: background 0.12s;
+}
+
+.playback-step-button--increase {
+  grid-column: 3;
+}
+
+.playback-step-button:not(:disabled):hover {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.playback-step-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
+
+.playback-step-text {
+  grid-area: 1 / 1 / auto / -1;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-inline: var(--step-inset);
+  overflow: hidden;
   white-space: nowrap;
+  pointer-events: none;
+}
+
+.playback-step-modified {
+  color: var(--warning);
 }
 
 .playback-key-notice-region {
@@ -1287,69 +1286,6 @@
   }
 }
 
-.playback-key-header {
-  display: inline-flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 6px;
-}
-
-.playback-key-label {
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  color: var(--text);
-}
-
-.playback-key-value {
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.playback-key-value--modified {
-  color: var(--warning);
-}
-
-.playback-key-shift {
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-}
-
-.playback-rate-button {
-  width: 24px;
-  height: 24px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-h);
-  cursor: pointer;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition:
-    background 0.12s,
-    color 0.12s;
-}
-
-.playback-rate-button:not(:disabled):hover {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
-}
-
-.playback-rate-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.35;
-}
-
-.playback-rate-value {
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-h);
-}
-
 .playback-time-sig {
   grid-area: time-sig;
   position: relative;
@@ -1368,12 +1304,14 @@
   white-space: nowrap;
 }
 
-.playback-time-sig-label {
+.playback-time-sig-label,
+.playback-step-label {
   color: var(--text);
   font: 500 11px/1 var(--sans);
 }
 
-.playback-time-sig-value {
+.playback-time-sig-value,
+.playback-step-value {
   font: 600 13px/1.1 var(--mono);
   font-variant-numeric: tabular-nums;
   text-align: center;
@@ -1571,6 +1509,7 @@
   .playback-panel {
     --button-size: 36px;
     --slider-height: 36px;
+    --step-inset: 26px;
     --panel-padding-top: 6px;
     padding-bottom: 6px;
   }
