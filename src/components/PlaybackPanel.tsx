@@ -15,7 +15,12 @@ import { keyShiftAt } from '../lib/smf/fixedKey.ts';
 import type { KeyShiftChange } from '../lib/smf/fixedKey.ts';
 import { secondsToTick } from '../lib/smf/playback.ts';
 import type { PlaybackSequence } from '../lib/smf/playback.ts';
-import { formatKeySignature, shiftKeySignature, tickToBarBeat } from '../lib/smf/timing.ts';
+import {
+  formatKeySignature,
+  positionWidths,
+  shiftKeySignature,
+  tickToBarBeat,
+} from '../lib/smf/timing.ts';
 import type { KeySignature, SmfTiming } from '../lib/smf/timing.ts';
 import { AccidentalText } from './AccidentalText.tsx';
 
@@ -189,6 +194,7 @@ function PlaybackReadout({
     };
   }, [scheduler]);
 
+  const durationLabel = formatTime(sequence.durationSeconds);
   const progress = sequence.durationSeconds > 0 ? positionSeconds / sequence.durationSeconds : 0;
   const tempoBpm = useMemo(() => {
     if (sequence.tempos.length === 0) return null;
@@ -203,16 +209,11 @@ function PlaybackReadout({
   const canIncreaseRate = playbackRate < PLAYBACK_RATE_MAX - 1e-6;
   const isRateModified = Math.abs(playbackRate - 1) > 1e-6;
   const playbackRateLabel = `×${playbackRate.toFixed(1)}`;
-  const positionLabel = useMemo(() => {
-    if (timing.ppq <= 0) return null;
-    const tick = secondsToTick(positionSeconds, sequence);
-    const bb = tickToBarBeat(tick, timing);
-    if (!bb) return null;
-    return `${String(bb.bar).padStart(3, '0')}.${String(bb.beat).padStart(
-      2,
-      '0',
-    )}.${String(bb.tickInBeat).padStart(4, '0')}`;
-  }, [positionSeconds, sequence, timing]);
+  const barBeat = useMemo(
+    () => tickToBarBeat(secondsToTick(positionSeconds, sequence), timing),
+    [positionSeconds, sequence, timing],
+  );
+  const widths = useMemo(() => positionWidths(timing, sequence.durationTicks), [sequence, timing]);
   const currentKeyShift = useMemo(
     () => keyShiftAt(secondsToTick(positionSeconds, sequence), keyShifts),
     [keyShifts, positionSeconds, sequence],
@@ -248,15 +249,22 @@ function PlaybackReadout({
 
   return (
     <>
-      {positionLabel && (
+      {barBeat && widths && (
         <div className="playback-position-group">
           <span
-            className="playback-position"
-            role="group"
-            aria-label="小節.拍.ティック"
-            title="小節.拍.ティック"
+            className={
+              widths.bar >= 4 ? 'playback-position playback-position--long' : 'playback-position'
+            }
+            title="現在の再生位置"
           >
-            {positionLabel}
+            <span className="playback-position-number" style={{ minWidth: `${widths.bar}ch` }}>
+              {barBeat.bar}
+            </span>
+            <span className="playback-position-unit">小節</span>
+            <span className="playback-position-number" style={{ minWidth: `${widths.beat}ch` }}>
+              {barBeat.beat}
+            </span>
+            <span className="playback-position-unit">拍</span>
           </span>
           {tempoBpm !== null && (
             <span className="playback-tempo" title="現在のテンポ（倍率適用後）">
@@ -355,14 +363,21 @@ function PlaybackReadout({
                 <span key={timeSigPulse} className="playback-pulse" aria-hidden="true" />
               )}
               <span className="playback-time-sig-label">拍子</span>
-              <span className="playback-time-sig-value">{timeSigLabel}</span>
+              <span
+                className="playback-time-sig-value"
+                style={{ minWidth: `${widths.timeSignature}ch` }}
+              >
+                {timeSigLabel}
+              </span>
             </span>
           )}
         </div>
       )}
 
       <div className="playback-timeline">
-        <span className="timecode">{formatTime(positionSeconds)}</span>
+        <span className="timecode" style={{ minWidth: `${durationLabel.length}ch` }}>
+          {formatTime(positionSeconds)}
+        </span>
         <input
           ref={sliderRef}
           aria-label="再生位置"
@@ -371,7 +386,7 @@ function PlaybackReadout({
           max={Math.max(0, sequence.durationSeconds)}
           step="0.01"
           value={Math.min(positionSeconds, sequence.durationSeconds)}
-          aria-valuetext={`${formatTime(positionSeconds)} / ${formatTime(sequence.durationSeconds)}`}
+          aria-valuetext={`${formatTime(positionSeconds)} / ${durationLabel}`}
           disabled={!canPlay}
           style={progressStyle(progress)}
           onChange={(e) => setDragSeconds(e.currentTarget.valueAsNumber)}
@@ -383,7 +398,7 @@ function PlaybackReadout({
             setDragSeconds(null);
           }}
         />
-        <span className="timecode">{formatTime(sequence.durationSeconds)}</span>
+        <span className="timecode">{durationLabel}</span>
         <PartPanelButton
           scheduler={scheduler}
           disabled={partCount === 0}
