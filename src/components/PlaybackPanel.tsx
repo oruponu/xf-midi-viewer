@@ -322,22 +322,22 @@ function PlaybackReadout({
               </span>
             </span>
           )}
+          <span className="playback-key-notice-region" role="status">
+            {fixedKeyNotice.visible && (
+              <button
+                type="button"
+                className="playback-key-notice"
+                onClick={() => setFixedKeyNotice((notice) => ({ ...notice, visible: false }))}
+              >
+                キーを C / Am に固定中
+              </button>
+            )}
+          </span>
           <span
             className="playback-key"
             title={isKeyFixed ? 'キーを C / Am に固定中' : '現在のキー（移調適用後）'}
           >
             {keyPulse > 0 && <span key={keyPulse} className="playback-pulse" aria-hidden="true" />}
-            <span className="playback-key-notice-region" role="status">
-              {fixedKeyNotice.visible && (
-                <button
-                  type="button"
-                  className="playback-key-notice"
-                  onClick={() => setFixedKeyNotice((notice) => ({ ...notice, visible: false }))}
-                >
-                  キーを C / Am に固定中
-                </button>
-              )}
-            </span>
             <span className="playback-key-header">
               <span className="playback-key-label">キー</span>
               <span
