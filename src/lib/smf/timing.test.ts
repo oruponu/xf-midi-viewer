@@ -5,6 +5,7 @@ import {
   formatBarBeat,
   formatKeySignature,
   formatTickAsBarBeat,
+  positionWidths,
   shiftKeySignature,
   tickToBarBeat,
 } from './timing.ts';
@@ -300,6 +301,34 @@ describe('tickToBarBeat', () => {
 
   test('returns null for negative tick', () => {
     expect(tickToBarBeat(-1, timing4_4)).toBeNull();
+  });
+});
+
+describe('positionWidths', () => {
+  const BAR = 480 * 4;
+
+  test('counts the digits of the last bar and the widest beat', () => {
+    const timing = extractTiming(makeSmf([]));
+    expect(positionWidths(timing, BAR * 99 - 1)).toEqual({ bar: 2, beat: 1, timeSignature: 3 });
+  });
+
+  test('includes the bar reached exactly at the end', () => {
+    const timing = extractTiming(makeSmf([]));
+    expect(positionWidths(timing, BAR * 99)).toEqual({ bar: 3, beat: 1, timeSignature: 3 });
+  });
+
+  test('uses the widest time signature in the song', () => {
+    const timing = extractTiming(
+      makeSmf([
+        { events: [timeSigMeta(4, 2), timeSigMeta(12, 3, BAR * 8), timeSigMeta(3, 2, BAR * 3)] },
+      ]),
+    );
+    expect(positionWidths(timing, BAR * 20)).toEqual({ bar: 2, beat: 2, timeSignature: 4 });
+  });
+
+  test('returns null when bars are unavailable', () => {
+    const timing = extractTiming(makeSmf([], 480, true));
+    expect(positionWidths(timing, 1000)).toBeNull();
   });
 });
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { CSSProperties, RefObject } from 'react';
+import type { CSSProperties, ReactNode, RefObject } from 'react';
 import { usePlaybackPosition } from '../hooks/usePlaybackPosition.ts';
 import { isPlaybackAdvance } from '../lib/player/advance.ts';
 import {
@@ -15,7 +15,12 @@ import { keyShiftAt } from '../lib/smf/fixedKey.ts';
 import type { KeyShiftChange } from '../lib/smf/fixedKey.ts';
 import { secondsToTick } from '../lib/smf/playback.ts';
 import type { PlaybackSequence } from '../lib/smf/playback.ts';
-import { formatKeySignature, shiftKeySignature, tickToBarBeat } from '../lib/smf/timing.ts';
+import {
+  formatKeySignature,
+  positionWidths,
+  shiftKeySignature,
+  tickToBarBeat,
+} from '../lib/smf/timing.ts';
 import type { KeySignature, SmfTiming } from '../lib/smf/timing.ts';
 import { AccidentalText } from './AccidentalText.tsx';
 
@@ -69,7 +74,10 @@ export function PlaybackPanel({
   const canPlay = hasMidiMessages && outputReady;
 
   return (
-    <section className="playback-panel" aria-label="再生バー">
+    <section
+      className={timing.ppq > 0 ? 'playback-panel' : 'playback-panel playback-panel--no-bars'}
+      aria-label="再生バー"
+    >
       <div className="playback-controls">
         <button
           className="transport-button primary"
@@ -189,6 +197,7 @@ function PlaybackReadout({
     };
   }, [scheduler]);
 
+  const durationLabel = formatTime(sequence.durationSeconds);
   const progress = sequence.durationSeconds > 0 ? positionSeconds / sequence.durationSeconds : 0;
   const tempoBpm = useMemo(() => {
     if (sequence.tempos.length === 0) return null;
@@ -203,16 +212,11 @@ function PlaybackReadout({
   const canIncreaseRate = playbackRate < PLAYBACK_RATE_MAX - 1e-6;
   const isRateModified = Math.abs(playbackRate - 1) > 1e-6;
   const playbackRateLabel = `×${playbackRate.toFixed(1)}`;
-  const positionLabel = useMemo(() => {
-    if (timing.ppq <= 0) return null;
-    const tick = secondsToTick(positionSeconds, sequence);
-    const bb = tickToBarBeat(tick, timing);
-    if (!bb) return null;
-    return `${String(bb.bar).padStart(3, '0')}.${String(bb.beat).padStart(
-      2,
-      '0',
-    )}.${String(bb.tickInBeat).padStart(4, '0')}`;
-  }, [positionSeconds, sequence, timing]);
+  const barBeat = useMemo(
+    () => tickToBarBeat(secondsToTick(positionSeconds, sequence), timing),
+    [positionSeconds, sequence, timing],
+  );
+  const widths = useMemo(() => positionWidths(timing, sequence.durationTicks), [sequence, timing]);
   const currentKeyShift = useMemo(
     () => keyShiftAt(secondsToTick(positionSeconds, sequence), keyShifts),
     [keyShifts, positionSeconds, sequence],
@@ -227,7 +231,6 @@ function PlaybackReadout({
   const canDecreaseShift = !isKeyFixed && keyShift > KEY_SHIFT_MIN;
   const canIncreaseShift = !isKeyFixed && keyShift < KEY_SHIFT_MAX;
   const isShiftModified = currentKeyShift !== 0;
-  const keyShiftLabel = currentKeyShift > 0 ? `+${currentKeyShift}` : String(currentKeyShift);
   const timeSigLabel = useMemo(
     () => timeSignatureLabelAt(positionSeconds, sequence, timing),
     [positionSeconds, sequence, timing],
@@ -248,106 +251,22 @@ function PlaybackReadout({
 
   return (
     <>
-      {positionLabel && (
-        <div className="playback-position-group">
+      {barBeat && widths && (
+        <>
           <span
-            className="playback-position"
-            role="group"
-            aria-label="小節.拍.ティック"
-            title="小節.拍.ティック"
+            className={
+              widths.bar >= 4 ? 'playback-position playback-position--long' : 'playback-position'
+            }
+            title="現在の再生位置"
           >
-            {positionLabel}
-          </span>
-          {tempoBpm !== null && (
-            <span className="playback-tempo" title="現在のテンポ（倍率適用後）">
-              <span className="playback-tempo-header">
-                <span className="playback-tempo-label">テンポ</span>
-                <span
-                  className={
-                    isRateModified
-                      ? 'playback-tempo-value playback-tempo-value--modified'
-                      : 'playback-tempo-value'
-                  }
-                >
-                  {tempoBpm}
-                </span>
-              </span>
-              <span className="playback-tempo-rate">
-                <button
-                  type="button"
-                  className="playback-rate-button"
-                  aria-label="倍率を下げる"
-                  title="倍率を下げる"
-                  disabled={!canDecreaseRate}
-                  onClick={() => scheduler.setPlaybackRate(playbackRate - PLAYBACK_RATE_STEP)}
-                >
-                  <ChevronDownIcon />
-                </button>
-                <span className="playback-rate-value">{playbackRateLabel}</span>
-                <button
-                  type="button"
-                  className="playback-rate-button"
-                  aria-label="倍率を上げる"
-                  title="倍率を上げる"
-                  disabled={!canIncreaseRate}
-                  onClick={() => scheduler.setPlaybackRate(playbackRate + PLAYBACK_RATE_STEP)}
-                >
-                  <ChevronUpIcon />
-                </button>
-              </span>
+            <span className="playback-position-number" style={{ minWidth: `${widths.bar}ch` }}>
+              {barBeat.bar}
             </span>
-          )}
-          <span
-            className="playback-key"
-            title={isKeyFixed ? 'キーを C / Am に固定中' : '現在のキー（移調適用後）'}
-          >
-            {keyPulse > 0 && <span key={keyPulse} className="playback-pulse" aria-hidden="true" />}
-            <span className="playback-key-notice-region" role="status">
-              {fixedKeyNotice.visible && (
-                <button
-                  type="button"
-                  className="playback-key-notice"
-                  onClick={() => setFixedKeyNotice((notice) => ({ ...notice, visible: false }))}
-                >
-                  キーを C / Am に固定中
-                </button>
-              )}
+            <span className="playback-position-unit">小節</span>
+            <span className="playback-position-number" style={{ minWidth: `${widths.beat}ch` }}>
+              {barBeat.beat}
             </span>
-            <span className="playback-key-header">
-              <span className="playback-key-label">キー</span>
-              <span
-                className={
-                  isShiftModified
-                    ? 'playback-key-value playback-key-value--modified'
-                    : 'playback-key-value'
-                }
-              >
-                {keyLabel ? <AccidentalText text={keyLabel} /> : '—'}
-              </span>
-            </span>
-            <span className="playback-key-shift">
-              <button
-                type="button"
-                className="playback-rate-button"
-                aria-label="移調を下げる"
-                title="移調を下げる"
-                disabled={!canDecreaseShift}
-                onClick={() => scheduler.setKeyShift(keyShift - KEY_SHIFT_STEP)}
-              >
-                <ChevronDownIcon />
-              </button>
-              <span className="playback-rate-value">{keyShiftLabel}</span>
-              <button
-                type="button"
-                className="playback-rate-button"
-                aria-label="移調を上げる"
-                title="移調を上げる"
-                disabled={!canIncreaseShift}
-                onClick={() => scheduler.setKeyShift(keyShift + KEY_SHIFT_STEP)}
-              >
-                <ChevronUpIcon />
-              </button>
-            </span>
+            <span className="playback-position-unit">拍</span>
           </span>
           {timeSigLabel && (
             <span className="playback-time-sig" title="現在の拍子">
@@ -355,14 +274,75 @@ function PlaybackReadout({
                 <span key={timeSigPulse} className="playback-pulse" aria-hidden="true" />
               )}
               <span className="playback-time-sig-label">拍子</span>
-              <span className="playback-time-sig-value">{timeSigLabel}</span>
+              <span
+                className="playback-time-sig-value"
+                style={{ minWidth: `${widths.timeSignature}ch` }}
+              >
+                {timeSigLabel}
+              </span>
             </span>
           )}
-        </div>
+          {tempoBpm !== null && (
+            <StepControl
+              className="playback-tempo"
+              title="現在のテンポ（倍率適用後）"
+              label="テンポ"
+              decrease={{
+                label: '倍率を下げる',
+                disabled: !canDecreaseRate,
+                onClick: () => scheduler.setPlaybackRate(playbackRate - PLAYBACK_RATE_STEP),
+              }}
+              increase={{
+                label: '倍率を上げる',
+                disabled: !canIncreaseRate,
+                onClick: () => scheduler.setPlaybackRate(playbackRate + PLAYBACK_RATE_STEP),
+              }}
+            >
+              <span className={isRateModified ? 'playback-step-modified' : undefined}>
+                {tempoBpm}
+              </span>{' '}
+              {playbackRateLabel}
+            </StepControl>
+          )}
+          <span className="playback-key-notice-region" role="status">
+            {fixedKeyNotice.visible && (
+              <button
+                type="button"
+                className="playback-key-notice"
+                onClick={() => setFixedKeyNotice((notice) => ({ ...notice, visible: false }))}
+              >
+                キーを C / Am に固定中
+              </button>
+            )}
+          </span>
+          <StepControl
+            className="playback-key"
+            title={isKeyFixed ? 'キーを C / Am に固定中' : '現在のキー（移調適用後）'}
+            label="キー"
+            decrease={{
+              label: '移調を下げる',
+              disabled: !canDecreaseShift,
+              onClick: () => scheduler.setKeyShift(keyShift - KEY_SHIFT_STEP),
+            }}
+            increase={{
+              label: '移調を上げる',
+              disabled: !canIncreaseShift,
+              onClick: () => scheduler.setKeyShift(keyShift + KEY_SHIFT_STEP),
+            }}
+            pulse={keyPulse}
+          >
+            <span className={isShiftModified ? 'playback-step-modified' : undefined}>
+              {keyLabel ? <AccidentalText text={keyLabel} /> : '—'}
+            </span>{' '}
+            {formatKeyShift(currentKeyShift)}
+          </StepControl>
+        </>
       )}
 
       <div className="playback-timeline">
-        <span className="timecode">{formatTime(positionSeconds)}</span>
+        <span className="timecode" style={{ minWidth: `${durationLabel.length}ch` }}>
+          {formatTime(positionSeconds)}
+        </span>
         <input
           ref={sliderRef}
           aria-label="再生位置"
@@ -371,7 +351,7 @@ function PlaybackReadout({
           max={Math.max(0, sequence.durationSeconds)}
           step="0.01"
           value={Math.min(positionSeconds, sequence.durationSeconds)}
-          aria-valuetext={`${formatTime(positionSeconds)} / ${formatTime(sequence.durationSeconds)}`}
+          aria-valuetext={`${formatTime(positionSeconds)} / ${durationLabel}`}
           disabled={!canPlay}
           style={progressStyle(progress)}
           onChange={(e) => setDragSeconds(e.currentTarget.valueAsNumber)}
@@ -383,16 +363,72 @@ function PlaybackReadout({
             setDragSeconds(null);
           }}
         />
-        <span className="timecode">{formatTime(sequence.durationSeconds)}</span>
-        <PartPanelButton
-          scheduler={scheduler}
-          disabled={partCount === 0}
-          expanded={isPartPanelOpen}
-          controls={partPanelId}
-          onClick={onTogglePartPanel}
-        />
+        <span className="timecode">{durationLabel}</span>
       </div>
+      <PartPanelButton
+        scheduler={scheduler}
+        disabled={partCount === 0}
+        expanded={isPartPanelOpen}
+        controls={partPanelId}
+        onClick={onTogglePartPanel}
+      />
     </>
+  );
+}
+
+interface StepButtonProps {
+  label: string;
+  disabled: boolean;
+  onClick: () => void;
+}
+
+interface StepControlProps {
+  className: string;
+  title: string;
+  label: string;
+  decrease: StepButtonProps;
+  increase: StepButtonProps;
+  pulse?: number;
+  children: ReactNode;
+}
+
+function StepControl({
+  className,
+  title,
+  label,
+  decrease,
+  increase,
+  pulse = 0,
+  children,
+}: StepControlProps) {
+  return (
+    <span className={`playback-step ${className}`} title={title}>
+      {pulse > 0 && <span key={pulse} className="playback-pulse" aria-hidden="true" />}
+      <button
+        type="button"
+        className="playback-step-button"
+        aria-label={decrease.label}
+        title={decrease.label}
+        disabled={decrease.disabled}
+        onClick={decrease.onClick}
+      >
+        <MinusIcon />
+      </button>
+      <span className="playback-step-text">
+        <span className="playback-step-label">{label}</span>
+        <span className="playback-step-value">{children}</span>
+      </span>
+      <button
+        type="button"
+        className="playback-step-button playback-step-button--increase"
+        aria-label={increase.label}
+        title={increase.label}
+        disabled={increase.disabled}
+        onClick={increase.onClick}
+      >
+        <PlusIcon />
+      </button>
+    </span>
   );
 }
 
@@ -427,6 +463,7 @@ function PartPanelButton({
       onClick={onClick}
     >
       <MixerIcon />
+      <span className="part-panel-button-label">パート</span>
       {hasMask && <span className="part-panel-button-dot" aria-hidden="true" />}
     </button>
   );
@@ -539,12 +576,12 @@ function MixerIcon() {
   );
 }
 
-function ChevronUpIcon() {
+function MinusIcon() {
   return (
     <svg
-      width="12"
-      height="12"
-      viewBox="0 0 12 12"
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
       strokeWidth="1.8"
@@ -552,17 +589,17 @@ function ChevronUpIcon() {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d="M2.5 7.5 6 4l3.5 3.5" />
+      <path d="M3 8h10" />
     </svg>
   );
 }
 
-function ChevronDownIcon() {
+function PlusIcon() {
   return (
     <svg
-      width="12"
-      height="12"
-      viewBox="0 0 12 12"
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
       strokeWidth="1.8"
@@ -570,7 +607,7 @@ function ChevronDownIcon() {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d="M2.5 4.5 6 8l3.5-3.5" />
+      <path d="M3 8h10M8 3v10" />
     </svg>
   );
 }
@@ -579,6 +616,11 @@ function progressStyle(value: number): CSSProperties {
   return {
     '--progress': `${Math.max(0, Math.min(1, value)) * 100}%`,
   } as CSSProperties;
+}
+
+function formatKeyShift(shift: number): string {
+  if (shift === 0) return '±0';
+  return shift > 0 ? `+${shift}` : `−${-shift}`;
 }
 
 function formatTime(seconds: number): string {
