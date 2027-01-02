@@ -74,7 +74,10 @@ export function PlaybackPanel({
   const canPlay = hasMidiMessages && outputReady;
 
   return (
-    <section className="playback-panel" aria-label="再生バー">
+    <section
+      className={timing.ppq > 0 ? 'playback-panel' : 'playback-panel playback-panel--no-bars'}
+      aria-label="再生バー"
+    >
       <div className="playback-controls">
         <button
           className="transport-button primary"
@@ -250,7 +253,7 @@ function PlaybackReadout({
   return (
     <>
       {barBeat && widths && (
-        <div className="playback-position-group">
+        <>
           <span
             className={
               widths.bar >= 4 ? 'playback-position playback-position--long' : 'playback-position'
@@ -266,6 +269,20 @@ function PlaybackReadout({
             </span>
             <span className="playback-position-unit">拍</span>
           </span>
+          {timeSigLabel && (
+            <span className="playback-time-sig" title="現在の拍子">
+              {timeSigPulse > 0 && (
+                <span key={timeSigPulse} className="playback-pulse" aria-hidden="true" />
+              )}
+              <span className="playback-time-sig-label">拍子</span>
+              <span
+                className="playback-time-sig-value"
+                style={{ minWidth: `${widths.timeSignature}ch` }}
+              >
+                {timeSigLabel}
+              </span>
+            </span>
+          )}
           {tempoBpm !== null && (
             <span className="playback-tempo" title="現在のテンポ（倍率適用後）">
               <span className="playback-tempo-header">
@@ -357,21 +374,7 @@ function PlaybackReadout({
               </button>
             </span>
           </span>
-          {timeSigLabel && (
-            <span className="playback-time-sig" title="現在の拍子">
-              {timeSigPulse > 0 && (
-                <span key={timeSigPulse} className="playback-pulse" aria-hidden="true" />
-              )}
-              <span className="playback-time-sig-label">拍子</span>
-              <span
-                className="playback-time-sig-value"
-                style={{ minWidth: `${widths.timeSignature}ch` }}
-              >
-                {timeSigLabel}
-              </span>
-            </span>
-          )}
-        </div>
+        </>
       )}
 
       <div className="playback-timeline">
@@ -399,14 +402,14 @@ function PlaybackReadout({
           }}
         />
         <span className="timecode">{durationLabel}</span>
-        <PartPanelButton
-          scheduler={scheduler}
-          disabled={partCount === 0}
-          expanded={isPartPanelOpen}
-          controls={partPanelId}
-          onClick={onTogglePartPanel}
-        />
       </div>
+      <PartPanelButton
+        scheduler={scheduler}
+        disabled={partCount === 0}
+        expanded={isPartPanelOpen}
+        controls={partPanelId}
+        onClick={onTogglePartPanel}
+      />
     </>
   );
 }
