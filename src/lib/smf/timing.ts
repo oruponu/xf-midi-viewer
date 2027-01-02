@@ -170,6 +170,27 @@ export function tickToBarBeat(tick: number, timing: SmfTiming): BarBeat | null {
   };
 }
 
+export interface PositionWidths {
+  bar: number;
+  beat: number;
+  timeSignature: number;
+}
+
+export function positionWidths(timing: SmfTiming, durationTicks: number): PositionWidths | null {
+  const last = tickToBarBeat(durationTicks, timing);
+  if (!last) return null;
+  let beat = 0;
+  let timeSignature = 0;
+  for (const { signature } of timing.timeSignatures) {
+    beat = Math.max(beat, String(signature.numerator).length);
+    timeSignature = Math.max(
+      timeSignature,
+      `${signature.numerator}/${signature.denominator}`.length,
+    );
+  }
+  return { bar: String(last.bar).length, beat, timeSignature };
+}
+
 export function formatBarBeat(bb: BarBeat): string {
   return `${bb.bar}:${bb.beat}:${bb.tickInBeat}`;
 }
